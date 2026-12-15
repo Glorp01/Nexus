@@ -1,0 +1,10 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Nexus</string>
+    <string name="title_activity_main">Nexus</string>
+    <string name="package_name">com.nexus.brain</string>
+    <string name="custom_url_scheme">com.nexus.brain</string>
+    <string name="sc_chat">New chat</string>
+    <string name="sc_note">New note</string>
+    <string name="sc_photo">Photo note</string>
+</resources>

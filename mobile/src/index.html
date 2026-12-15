@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="theme-color" content="#000000" />
+  <!-- Capacitor adds its bridge as an inline script, hence 'unsafe-inline'; everything shown from your brain is sanitised -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: http: blob: data:; media-src 'self' blob: mediastream:; worker-src 'self' blob:;" />
+  <title>Nexus</title>
+  <link rel="stylesheet" href="app.css" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="galaxy"></canvas>
+    <div id="labels"></div>
+    <main id="tabs">
+      <section class="tab on" id="tab-brain" data-tab="brain"></section>
+      <section class="tab" id="tab-chats" data-tab="chats"></section>
+      <section class="tab" id="tab-agents" data-tab="agents"></section>
+      <section class="tab" id="tab-notes" data-tab="notes"></section>
+      <section class="tab" id="tab-you" data-tab="you"></section>
+    </main>
+    <nav id="tabbar"></nav>
+  </div>
+  <div id="welcome" hidden></div>
+  <div id="pages"></div>
+  <div id="sheets"></div>
+  <div id="toasts"></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

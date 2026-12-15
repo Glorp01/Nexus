@@ -1,0 +1,105 @@
+<!doctype html><meta charset="utf-8"><title>Nexus icon</title><body style="margin:0;background:#000"></body>
+<script type="module">
+// Draws the Nexus icon: a see-through brain with a small web of coloured dots glowing inside it.
+// Loaded by make-icon.js. The shape comes from icon-brain.js (node scripts/make-brain.mjs --icon).
+import * as THREE from '../node_modules/three/build/three.module.js';
+import { octa, PARTS } from './icon-brain.js';
+
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const VERT = `attribute float aH; attribute vec3 aBig; varying vec3 vN, vB, vV, vP; varying float vH;
+void main() { vec4 mv = modelViewMatrix * vec4(position, 1.); vN = normalMatrix * normal; vB = normalMatrix * aBig; vV = -mv.xyz; vH = aH; vP = position; gl_Position = projectionMatrix * mv; }`;
+const FRAG = `uniform float uThin, uLeaf, uFill; varying vec3 vN, vB, vV, vP; varying float vH;
+void main() {
+  vec3 n = normalize(vN), v = normalize(vV); if (!gl_FrontFacing) n = -n;
+  float face = clamp(dot(n, v), 0., 1.), whole = clamp(dot(normalize(vB), v), 0., 1.);
+  float rim = pow(1. - face, uThin), edge = pow(1. - whole, 2.), light = .5 + .5 * dot(n, normalize(vec3(-.35, .85, .4)));
+  float top = smoothstep(.15, .9, vH);
+  if (uLeaf > 0.) top = mix(top, smoothstep(0., .8, abs(sin(atan(vP.y + 7.2, -(vP.z + 3.4)) * uLeaf))), .85);
+  // blue, leaning to violet at the back and to cyan at the front
+  float t = smoothstep(-13., 13., vP.z + vP.y * .35);
+  vec3 cool = mix(vec3(.42, .25, 1.15), vec3(.08, .62, 1.2), t), body = mix(vec3(.045, .025, .16), vec3(.01, .06, .17), t);
+  vec3 ink = body * uFill * (.3 + 1.2 * light * light) * (.25 + .75 * top) + cool * rim * (.25 + .85 * light) * (.2 + .8 * top) * (.75 + .5 * edge);
+  float a = clamp(.06 + .45 * rim + .25 * edge + .4 * (1. - top), 0., .85);
+  float end = smoothstep(-15.4, -11.2, vP.y); // the stem fades out
+  gl_FragColor = vec4(ink * end, a * end);
+}`;
+const unpack = (b64) => { const t = atob(b64), u = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) u[i] = t.charCodeAt(i); return new DataView(u.buffer); };
+const shells = PARTS.map((part, g) => {
+  const v = unpack(part.v), n = v.byteLength / 7, pos = new Float32Array(n * 3), h = new Float32Array(n), big = new Float32Array(n * 3), side = g ? -1 : 1;
+  for (let i = 0; i < n; i++) {
+    for (let k = 0; k < 3; k++) pos[i * 3 + k] = v.getInt16(i * 7 + k * 2, true) / 1500;
+    h[i] = v.getUint8(i * 7 + 6) / 255; const [x, y, z] = pos.subarray(i * 3, i * 3 + 3);
+    (g < 2 ? V((x - side * 3.2) / 60, (y - 0.6) / 100, (z + 0.8) / 190) : V(x / 80, (y + 8.2) / 16, (z + 9.6) / 26)).normalize().toArray(big, i * 3);
+  }
+  const idx = octa(part.n).faces.slice(); if (part.flip) for (let i = 0; i < idx.length; i += 3) [idx[i + 1], idx[i + 2]] = [idx[i + 2], idx[i + 1]];
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('aH', new THREE.BufferAttribute(h, 1)); geo.setAttribute('aBig', new THREE.BufferAttribute(big, 3)); geo.setIndex(idx); geo.computeVertexNormals();
+  return { geo, leaf: g === 2 };
+});
+{ // a short stem
+  const path = new THREE.CatmullRomCurve3([V(0, -3, -2.4), V(0, -8, -2.2), V(0, -11.5, -3), V(0, -15.2, -4)]), geo = new THREE.TubeGeometry(path, 40, 1.6, 32);
+  const n = geo.attributes.position.count; geo.setAttribute('aH', new THREE.BufferAttribute(new Float32Array(n).fill(1), 1)); geo.setAttribute('aBig', geo.attributes.normal.clone()); shells.push({ geo, leaf: false });
+}
+
+// the web inside: one white hub, the topics around it
+const HUB = V(5, 1.6, -0.6);
+const DOTS = [[[7, 8.6, 1.4], '#ff8a3c', 1], [[7.4, 4.2, 9.8], '#25d7c0', 1.05], [[8.8, -4.6, 4.2], '#ff5fa2', 1], [[9, -2.2, -6.4], '#b48bff', 1], [[7, 5.8, -9.4], '#4ea2ff', 1.05], [[8, -0.6, 8.2], '#ffd04a', 0.8], [[4, -8, -10.4], '#54e08a', 0.8]];
+const random = (s) => () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+
+const gl = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true }); gl.setPixelRatio(1); gl.outputColorSpace = THREE.LinearSRGBColorSpace; document.body.append(gl.domElement);
+
+/** The brain alone on black. detail: 2 large, 1 medium, 0 tiny. */
+function brain(px, detail) {
+  const scene = new THREE.Scene(), all = new THREE.Group(); scene.add(all); scene.background = new THREE.Color(0);
+  const add = (geo, mat, order) => { const m = new THREE.Mesh(geo, mat); m.renderOrder = order; all.add(m); return m; };
+  const light = (c, k) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).convertSRGBToLinear().multiplyScalar(k), blending: THREE.AdditiveBlending, transparent: true, depthTest: false, depthWrite: false });
+  const bar = (pts, r, mat, order = 0) => add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, r, 10), mat, order);
+  const solid = (c, k = 1) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).convertSRGBToLinear().multiplyScalar(k), transparent: true, depthTest: false, depthWrite: false });
+  const rnd = random(8), lit = (c) => new THREE.Color(c).lerp(new THREE.Color('#fff'), 0.15);
+  if (detail === 2) for (const [p, c] of DOTS) for (let i = 0; i < 15; i++) { // fine pathways from the hub out to each topic
+    const far = V(...p), q = far.clone().add(V((rnd() - 0.5) * 4, (rnd() - 0.5) * 8, (rnd() - 0.5) * 8)), mid = HUB.clone().lerp(q, 0.5).add(V((rnd() - 0.5) * 3, (rnd() - 0.2) * 4, (rnd() - 0.5) * 4));
+    bar([HUB, mid, q], 0.05, light(c, 0.22 + 0.4 * rnd()));
+  }
+  const w = [0.62, 0.34, 0.2][detail], r = [1.95, 1.35, 1.02][detail], use = detail ? DOTS : DOTS.slice(0, 5);
+  for (const [p, c] of use) { const a = V(...p); bar([HUB, HUB.clone().lerp(a, 0.5).add(V(0.5, 0.7, 0)), a], w, solid(lit(c), detail ? 0.75 : 0.9), 1); }
+  for (const [p, c, k] of use) { const m = add(new THREE.SphereGeometry(r * k, 32, 24), solid(c, 1.15), 1.2); m.position.set(...p); }
+  add(new THREE.SphereGeometry(r * 1.35, 32, 24), solid('#fff', 1), 1.3).position.copy(HUB);
+  for (const { geo, leaf } of shells) {
+    const coat = (o) => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: { uThin: { value: [1.5, 2, 2.35][detail] }, uLeaf: { value: leaf ? [0, 7, 11][detail] : 0 }, uFill: { value: [1.4, 0.7, 0.26][detail] } }, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, ...o });
+    add(geo, coat({ colorWrite: false, depthWrite: true }), 2); add(geo, coat({}), 3);
+  }
+  const cam = new THREE.PerspectiveCamera(20, 1, 1, 400), yaw = 1.02, pitch = 0.1, d = 100; // from its front left, so that it faces right
+  all.scale.x = 1; cam.position.set(Math.sin(yaw) * Math.cos(pitch) * d, Math.sin(pitch) * d, Math.cos(yaw) * Math.cos(pitch) * d); cam.lookAt(0, 0, 0); cam.updateMatrixWorld();
+  // fill the frame exactly
+  const b = new THREE.Box2(), v = V(0, 0, 0); cam.updateProjectionMatrix();
+  for (const { geo } of shells) { const p = geo.attributes.position; for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).project(cam); b.expandByPoint(new THREE.Vector2(v.x, v.y)); } }
+  const c = b.getCenter(new THREE.Vector2()), s = b.getSize(new THREE.Vector2()), span = Math.max(s.x, s.y), full = 1000;
+  cam.setViewOffset(full, full, (c.x - span / 2 + 1) / 2 * full, (1 - c.y - span / 2) / 2 * full, span / 2 * full, span / 2 * full); cam.updateProjectionMatrix();
+  gl.setSize(px, px); gl.render(scene, cam);
+  const out = document.createElement('canvas'); out.width = out.height = px; const g = out.getContext('2d'); g.translate(px, 0); g.scale(-1, 1); g.drawImage(gl.domElement, 0, 0);
+  const im = g.getImageData(0, 0, px, px), q = im.data, curve = (x) => 255 * Math.pow(1 - Math.exp(-1.9 * x / 255), 1 / 1.75);
+  for (let i = 0; i < q.length; i += 4) { q[i] = curve(q[i]); q[i + 1] = curve(q[i + 1]); q[i + 2] = curve(q[i + 2]); } // soft shoulder, then to screen brightness
+  g.putImageData(im, 0, 0); return out;
+}
+const shrink = (c, to) => { while (c.width > to * 2) { const n = document.createElement('canvas'); n.width = n.height = c.width >> 1; const g = n.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, n.width, n.width); c = n; } return c; };
+
+/** tile: on its dark rounded square; otherwise see-through, for the title bar. */
+window.draw = (S, tile = true) => {
+  const detail = S >= 96 ? 2 : S >= 40 ? 1 : 0, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d');
+  const size = S * (!tile ? 1 : [0.94, 0.88, 0.82][detail]), at = (S - size) / 2, up = -S * 0.02, art = shrink(brain(2048, detail), size);
+  g.imageSmoothingQuality = 'high';
+  const round = () => { g.beginPath(); g.roundRect(0, 0, S, S, S * 0.22); };
+  if (tile) {
+    round(); const bg = g.createRadialGradient(S * 0.5, S * 0.42, 0, S * 0.5, S * 0.5, S * 0.75); bg.addColorStop(0, '#141a2e'); bg.addColorStop(0.55, '#0a0c15'); bg.addColorStop(1, '#050508'); g.fillStyle = bg; g.fill();
+    g.save(); round(); g.clip();
+  }
+  g.globalCompositeOperation = 'lighter';
+  if (detail === 2) { g.globalAlpha = 0.42; g.filter = `blur(${S * 0.05}px)`; g.drawImage(art, at, at - up, size, size); g.globalAlpha = 0.22; g.filter = `blur(${S * 0.01}px)`; g.drawImage(art, at, at - up, size, size); g.filter = 'none'; g.globalAlpha = 1; }
+  g.drawImage(art, at, at - up, size, size);
+  if (tile) { g.restore(); g.globalCompositeOperation = 'source-over'; if (S >= 48) { g.strokeStyle = 'rgba(150,180,255,0.16)'; g.lineWidth = Math.max(1, S * 0.008); round(); g.stroke(); } }
+  else { // black becomes clear
+    const im = g.getImageData(0, 0, S, S), q = im.data; for (let i = 0; i < q.length; i += 4) { const a = Math.max(q[i], q[i + 1], q[i + 2]) * (q[i + 3] / 255); const m = Math.max(q[i], q[i + 1], q[i + 2], 1); for (let k = 0; k < 3; k++) q[i + k] = q[i + k] * 255 / m; q[i + 3] = a; } g.putImageData(im, 0, 0);
+  }
+  return c.toDataURL('image/png');
+};
+window.ready = true;
+</script>

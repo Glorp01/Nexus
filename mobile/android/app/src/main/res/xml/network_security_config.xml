@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The link to your PC is end-to-end encrypted by Nexus itself, over plain ws:// on your own network
+     (or Tailscale), so cleartext is allowed; nothing else is fetched from the internet. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

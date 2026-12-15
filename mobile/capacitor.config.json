@@ -1,0 +1,20 @@
+{
+  "appId": "com.nexus.brain",
+  "appName": "Nexus",
+  "webDir": "www",
+  "backgroundColor": "#0b0b0b",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": true,
+    "webContentsDebuggingEnabled": false,
+    "backgroundColor": "#0b0b0b"
+  },
+  "plugins": {
+    "SystemBars": { "insetsHandling": "css", "initialViewportFitValueHint": "cover", "style": "DARK" },
+    "Keyboard": { "resize": "native", "resizeOnFullScreen": true },
+    "LocalNotifications": { "smallIcon": "ic_stat_nexus", "iconColor": "#DCDCD8" }
+  }
+}
