@@ -6,6 +6,7 @@ const MODES = [WEB_MODE, ...BASE_MODES, ...FORM_MODES].map((m, i) => ({ ...m, n:
 import { createViews } from './views.js';
 import { createAgents } from './agents.js';
 import { createExplore } from './explore.js';
+import { createWorkspace } from './workspace.js';
 import { createTuner } from './tuner.js';
 import { startTour } from './tour.js';
 import { createModelPicker } from './modelpick.js';
@@ -298,11 +299,11 @@ const messagesEl = $('#messages');
 function updateInset() {
   const detailOpen = !$('#detail').classList.contains('hidden');
   const stageW = $('#stage').clientWidth || innerWidth;
-  const px = detailOpen && stageW > 760 ? -((detailEl.offsetWidth || 380) + 12) : tuner.isOpen() && stageW > 760 ? -276 : 0;
+  const px = detailOpen && stageW > 760 && !detailEl.classList.contains('xwide') ? -((detailEl.offsetWidth || 380) + 12) : 0;
   document.body.classList.toggle('detail-open', detailOpen);
   document.documentElement.style.setProperty('--inset', `${px}px`);
-  galaxy.setInset(px);
-  galaxy.setFrame({ bottom: galaxy.fam && $('#stage').clientHeight < 760 ? 58 : 0 }); // in a short window a chart's own labels must clear the legend
+  galaxy.setInset(0);
+  galaxy.setFrame({ top: galaxy.fam ? 32 : 0, bottom: galaxy.fam ? 56 : 0 });
 }
 
 // ---- docked panels: the sidebar (Ctrl+P) and the assistant (Ctrl+J) remember whether they're open
@@ -832,7 +833,7 @@ function markRibbon() {
   $$('#ribbon [data-rib]').forEach((b) => {
     const r = b.dataset.rib;
     const on = cover ? r === 'agents' : (r === 'explore' && explore.isOpen()) || (side && r === state.tab) || (r === 'when' && state.detail?.type === 'when') || (r === 'table' && state.detail?.type === 'table')
-      || (r === 'twin' && state.detail?.type === 'twin') || (r === 'graph' && state.mode === 'web' && !explore.isOpen());
+      || (r === 'twin' && state.detail?.type === 'twin') || (r === 'graph' && state.detail?.type === 'brief' && !explore.isOpen());
     b.classList.toggle('on', on);
   });
 }
@@ -846,7 +847,11 @@ $('#ribbon').addEventListener('click', (e) => {
   const covered = agents.isOpen();
   if (!['search', 'import', 'devices'].includes(r)) agents.close();
   if (r === 'explore') { if (covered) explore.open(); else explore.toggle(); return; }
-  if (r === 'graph') { if (explore.isOpen()) explore.close(); else if (state.mode !== 'web') setMode('web'); else { galaxy.home(); closeDetail(); } }
+  if (r === 'graph') {
+    explore.close();
+    if (state.detail?.type === 'brief') closeDetail(); else showDetail('brief', 'brief');
+  }
+  else if (r === 'journal' || r === 'review') explore.open(r);
   else if (r === 'search') openPalette();
   else if (['notes', 'memories', 'chats', 'clusters'].includes(r)) {
     if (state.tab === r && !covered && !$('#pages').classList.contains('hidden')) togglePages(false); else openTab(r);
@@ -1032,13 +1037,21 @@ function showDetail(type, id, { keepCamera = false } = {}) {
     if (prev && !prev.title.trim() && !prev.body.trim()) api.deleteNote(prev.id);
   }
   state.detail = { type, id };
-  tuner.close();
   galaxy.hold(['memory', 'chat', 'note'].includes(type) ? id : null);
   noteEditor = null;
   setTimeout(markRibbon, 0);
   detailEl.classList.toggle('wide', type === 'note' || type === 'twin' || type === 'when');
   detailEl.classList.toggle('xwide', type === 'table');
   detailEl.classList.toggle('tall', type === 'when');
+  if (type === 'brief') {
+    galaxy.setFocus(null);
+    detailEl.innerHTML = `<div class="panel-head"><b>Brief</b><button class="ghost" data-x aria-label="Close brief">${xIcon}</button></div><div class="d-body" id="brief-body"></div>`;
+    detailEl.classList.remove('hidden');
+    $('[data-x]', detailEl).onclick = closeDetail;
+    workspace.renderBrief();
+    updateInset(); renderList();
+    return;
+  }
   if (type === 'note') return showNoteEditor(id, { keepCamera });
   if (type === 'twin') return showTwin();
   if (type === 'when' || type === 'table' || type === 'part') {
@@ -2232,7 +2245,7 @@ window.addEventListener('keydown', (e) => {
     const mi = e.key === '0' ? 10 : Number(e.key);
     if (mi >= 1 && mi <= MODES.length) { e.preventDefault(); agents.close(); setMode(MODES[mi - 1].id); return; }
     if (e.key === 'r' || e.key === 'R') { e.preventDefault(); toggleReplay(); return; }
-    if (e.key === '/') { e.preventDefault(); $('#input').focus(); return; }
+    if (e.key === '/') { e.preventDefault(); toggleAssist(true); $('#input').focus(); return; }
     if (e.key === 't' || e.key === 'T') { e.preventDefault(); if (state.detail?.type === 'when') closeDetail(); else showDetail('when', 'when'); return; }
     if (e.key === 'w' || e.key === 'W') { e.preventDefault(); toggleWords(); return; }
     if (e.key === 'l' || e.key === 'L') { e.preventDefault(); toggleLinks(); return; }
@@ -2279,7 +2292,8 @@ const allEntries = () => [...(state.brain?.memories || []), ...(state.brain?.cha
 const kindOfEntry = (e) => (e.type === 'chat' ? kindKey('chat', e) : e.type === 'note' ? 'note' : kindKey('memory', e));
 
 function buildModeChrome() {
-  $('#modes').innerHTML = MODES.map((m) => `<button data-mode="${m.id}" title="${m.label}: ${m.kicker.toLowerCase()} (${Number(m.n)})">${m.label}</button>`).join('');
+  const order = ['body','brain','shapes','data','web','galaxy','threads','strata','rings','loop'];
+  $('#modes').innerHTML = order.map(id => MODES.find(m => m.id === id)).map((m) => `<button data-mode="${m.id}" title="${m.label}: ${m.kicker.toLowerCase()} (${Number(m.n)})">${m.label}</button>`).join('');
   $$('#modes button').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
   $('#legend').innerHTML = KINDS.map((k, i) => `<button data-k="${i}" title="Click to show or hide · double-click to show only this"><i style="background:${k.color};color:${k.color}"></i>${k.label}<span class="n"></span></button>`).join('')
     + '<span class="time" title="Colour shows when each entry was saved"><span class="a"></span><i></i><span class="b"></span><span class="lbl"></span></span><span class="ink-key"></span>'
@@ -2297,12 +2311,13 @@ function buildModeChrome() {
 
 function applyKindMask() {
   galaxy.setKindMask(state.kindMask);
+  renderCaption();
   $$('#legend button').forEach((b) => b.classList.toggle('off', !((state.kindMask >> Number(b.dataset.k)) & 1)));
 }
 
 function renderLegendCounts() {
   const counts = new Array(KINDS.length).fill(0);
-  for (const e of allEntries()) counts[KINDS.findIndex((k) => k.id === kindOfEntry(e))] += 1;
+  for (const n of galaxy.nodes) if (!n.off) counts[n.kindIdx]++;
   $$('#legend button').forEach((b) => { b.querySelector('.n').textContent = counts[Number(b.dataset.k)] || ''; });
   const { t0, t1 } = galaxy.domain;
   const fmt = (t) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
@@ -2332,7 +2347,7 @@ function setMode(mode, { save = true } = {}) {
   updateInset();
 }
 
-function stat(n, label) { return `<span><b>${n}</b>${label}</span>`; }
+function stat(n, label) { return `<span><b>${n.toLocaleString()}</b>${label}</span>`; }
 
 function renderCaption(animate = false) {
   const el = $('#mode-caption');
@@ -2340,7 +2355,7 @@ function renderCaption(animate = false) {
   if (!b) return;
   const m = MODES.find((x) => x.id === state.mode) || MODES[0];
   const entries = allEntries();
-  const first = entries.length ? Math.min(...entries.map((e) => e.createdAt || Date.now())) : Date.now();
+  const first = entries.reduce((t, e) => Math.min(t, e.createdAt || t), Date.now());
   const since = new Date(first).toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
   const topics = new Set(entries.map((e) => e.clusterId).filter(Boolean)).size;
   const kinds = (k) => entries.filter((e) => kindOfEntry(e) === k).length;
@@ -2374,12 +2389,13 @@ function renderCaption(animate = false) {
   }
   const form = FORM_MODES.find((f) => f.id === state.mode), look = form && formLook(form);
   if (form) {
-    const seen = new Set(galaxy.nodes.filter((n) => !n.off).map((n) => n.group)).size;
+    const seen = new Set(galaxy.nodes.filter((n) => !n.off && ((state.kindMask >> n.kindIdx) & 1)).map((n) => n.group)).size;
     stats = stat(galaxy.shownCount, galaxy.shownCount === 1 ? 'entry' : 'entries') + stat(seen, seen === 1 ? 'topic' : 'topics');
     acts = `<div class="seg wrap" id="cap-look" title="Step through these (B)">${form.looks.map((l) => `<button data-form="${l.id}" class="${l === look ? 'on' : ''}">${l.name}</button>`).join('')}</div>`;
   }
   if (tuner.filtered()) acts += `<button class="pill" data-cap="all" title="Stop filtering">Showing ${galaxy.shownCount.toLocaleString()} of ${entries.length.toLocaleString()} ×</button>`;
-  const html = `<div class="cap-head"><h2>${m.label}</h2><span class="kk">${m.kicker}</span><button class="cap-guide" id="guide-btn" title="How to read this view">?</button></div><p>${m.id === 'web' && galaxy.web3d ? 'Each topic is a ball of its chats and memories. Drag to look around, scroll to move in, click a name to open it.' : m.id === 'brain' ? brainLook().text : form ? look.text : MODE_TEXT[m.id]}</p><div class="stats">${stats}</div>${acts ? `<div class="acts">${acts}</div>` : ''}${guideHTML()}`;
+  workspace.render(look?.name || m.label);
+  const html = `<div class="cap-head"><h2>${m.label}</h2><span class="kk">${m.kicker}</span><button data-collapse aria-label="Collapse view controls" title="Collapse (V)">${xIcon}</button><button class="cap-guide" id="guide-btn" title="How to read this view">?</button></div><p>${m.id === 'web' && galaxy.web3d ? 'Each topic is a ball of its chats and memories. Drag to look around, scroll to move in, click a name to open it.' : m.id === 'brain' ? brainLook().text : form ? look.text : MODE_TEXT[m.id]}</p><div class="stats">${stats}</div>${acts ? `<div class="acts">${acts}</div>` : ''}${guideHTML()}`;
   const wire = () => {
     $$('#cap-dim button', el).forEach((b) => b.addEventListener('click', () => setWeb3D(b.dataset.dim === '3')));
     $$('#cap-brain button', el).forEach((b) => b.addEventListener('click', () => setBrainLook(b.dataset.brain)));
@@ -2393,10 +2409,10 @@ function renderCaption(animate = false) {
     $('#guide-hide', el)?.addEventListener('click', () => { remember('nexus.guide', '0'); renderGuide(); });
     $('#guide-btn', el)?.classList.toggle('on', guideOn());
   };
-  if (animate) {
+  if (animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
     el.classList.add('swap');
     clearTimeout(renderCaption.t);
-    renderCaption.t = setTimeout(() => { el.innerHTML = html; wire(); el.classList.remove('swap'); }, 280);
+    renderCaption.t = setTimeout(() => { el.innerHTML = html; wire(); el.classList.remove('swap'); }, 110);
   } else { clearTimeout(renderCaption.t); el.classList.remove('swap'); el.innerHTML = html; wire(); } // a caption still on its way would be out of date
 }
 
@@ -2693,15 +2709,21 @@ function renderLitBar() {
 }
 
 const tuner = createTuner({
-  $, $$, esc, galaxy, state, toast, remember, recallPref, xIcon, setMode, setFormLook,
+  $, $$, esc, galaxy, state, toast, remember, recallPref, xIcon, setMode, setFormLook, toggleLinks, toggleWords,
   form: () => { const f = FORM_MODES.find((x) => x.id === state.mode); return f && { id: f.id, look: formLook(f) }; },
   onChange: (kinds) => {
     if (kinds != null && kinds !== state.kindMask) { state.kindMask = kinds; galaxy.setKindMask(kinds); $$('#legend button').forEach((b) => b.classList.toggle('off', !((kinds >> Number(b.dataset.k)) & 1))); }
     document.body.dataset.ink = galaxy.opts.colour || 'topic';
     $('#legend .ink-key').innerHTML = tuner.key();
+    renderLegendCounts();
     renderCaption(false);
   },
-  onToggle: (on) => { if (on) closeDetail(); $('#tune-btn').classList.toggle('on', on); updateInset(); },
+  onToggle: (on) => {
+    if (on && $('#stage').clientWidth <= 1030 && state.detail) closeDetail();
+    $('#tune-btn').classList.toggle('on', on);
+    remember('nexus.studio', on ? '1' : '0');
+    updateInset();
+  },
 });
 /** A named part of a planned view was pressed. */
 function openPart(t) {
@@ -2772,7 +2794,7 @@ function setBrainLook(id) {
 
 const formLook = (form) => form.looks.find((l) => l.id === galaxy.looks[form.id]) || form.looks[0];
 function setFormLook(id, mode = state.mode) {
-  if (mode !== state.mode) setMode(mode);
+  if (mode !== state.mode) { galaxy.setLookOf(mode, id); setMode(mode); }
   galaxy.setLookOf(mode, id);
   remember('nexus.looks', JSON.stringify(galaxy.looks));
   if (galaxy.opts.open != null) tuner.setOpts({ open: null });
@@ -2807,6 +2829,7 @@ function toggleLinks(force) {
   remember('nexus.links', on ? '1' : '0');
   $('[data-act="links"]')?.classList.toggle('on', on);
   document.body.classList.toggle('links-off', !on);
+  tuner.render();
   if (typeof force !== 'boolean') toast(!on ? 'Neural links are hidden' : ['threads', 'strata', 'loop'].includes(galaxy.mode) ? 'Neural links are on. In this view they show when you point at a dot.' : 'Neural links are showing');
 }
 
@@ -2815,6 +2838,7 @@ function toggleWords(force) {
   galaxy.setWords(on);
   remember('nexus.words', on ? '1' : '0');
   $('[data-act="words"]')?.classList.toggle('on', on);
+  tuner.render();
   if (typeof force !== 'boolean') toast(on ? 'Words will surface on the map now and then' : 'Words on the map are off');
 }
 
@@ -2827,7 +2851,7 @@ const MODE_GUIDE = {
   threads: [['Place', 'One lane per topic, oldest on the left.'], ['Colour', 'What kind of entry it is, as the key shows.'], ['Size', 'A bigger point holds more.'], ['Lines', 'Each topic in the order it happened.']],
   strata: [['Place', 'Time runs bottom to top, one layer per period. The AIs sit above.'], ['Colour', 'When it was saved, oldest to newest.'], ['Size', 'A bigger point holds more.'], ['Lines', 'Which AI each entry came from.']],
   loop: [['Place', 'Ideas to try in the grid; ones that worked in the circle.'], ['Colour', 'An idea’s status; your brain below by time.'], ['Size', 'The idea you picked is larger.'], ['Lines', 'From an idea back to the entries it came from.']],
-  body: [['Place', 'Each topic has its own part of the body. The look you pick decides which part.'], ['Colour', 'Which topic it belongs to, unless you pick another colour with V.'], ['Particles', 'Bright points are entries; the fine ones around them belong to the same entry.'], LINK_ROW],
+  body: [['Place', 'Each topic has a region in the cortex and a bundle of fibres. The fibres describe the layout. Neural links show actual relationships.'], ['Colour', 'Which topic it belongs to, unless you pick another colour with V.'], ['Particles', 'Bright points are entries; the fine ones around them belong to the same entry.'], LINK_ROW],
   shapes: [['Place', 'Grouped by what you choose with V: topic, kind, AI, tag, date and more.'], ['Particles', 'Every entry gets the same amount, so fuller means more.'], ['Names', 'Click one to see what is in it.'], LINK_ROW],
   data: [['Place', 'Read from the axes and names. V changes what they measure.'], ['Particles', 'Every entry gets the same amount, so fuller means more.'], ['Names', 'Click one to see what is in it.'], ['Points', 'Each bright point is one entry. Click it to open it.']],
   rings: [['Place', 'Oldest in the middle, newest at the edge, one slice per topic.'], ['Colour', 'When it was saved, as the key shows.'], ['Size', 'A bigger point holds more.'], ['Lines', 'Each topic growing outward over time.']],
@@ -2922,6 +2946,8 @@ function showGate(auth) {
   });
 }
 
+const workspace = createWorkspace({ $, $$, esc, galaxy, state, tuner, openPart, explore, agents, showDetail, applyKindMask, toggleLinks, toggleWords, doImport });
+
 // ------------------------------------------------------------ boot
 async function boot() {
   const auth = await api.auth.state();
@@ -2954,8 +2980,8 @@ async function boot() {
   // in a small window the panels would sit on top of the map, so they start closed there
   const narrowAssist = () => window.innerWidth <= 1240;
   const narrowPages = () => window.innerWidth <= 1000;
-  togglePages(recallPref('nexus.side') !== '0' && !narrowPages(), { save: false });
-  toggleAssist(recallPref('nexus.assist') !== '0' && !narrowAssist(), { save: false });
+  togglePages(recallPref('nexus.side') === '1' && !narrowPages(), { save: false });
+  toggleAssist(recallPref('nexus.assist') === '1' && !narrowAssist(), { save: false });
   let wasNarrow = [narrowPages(), narrowAssist()];
   window.addEventListener('resize', () => {
     const now = [narrowPages(), narrowAssist()];
@@ -2968,11 +2994,18 @@ async function boot() {
     document.body.classList.add('blind');
     $('#stage').insertAdjacentHTML('beforeend', '<p class="no-3d">The map needs 3D graphics, which this PC isn’t offering right now. Updating the graphics driver usually brings it back. Your notes, chats and Explore still work.</p>');
   }
-  // the first start after the new layout opens on the Web view; after that, wherever you left it
-  const fresh = recallPref('nexus.layout') !== '2';
-  if (fresh) remember('nexus.layout', '2');
+  // Introduce the new map once. Later launches restore the last view.
+  const fresh = recallPref('nexus.layout') !== '3';
+  if (fresh) {
+    remember('nexus.layout', '3');
+    toggleAssist(false, { save: false }); togglePages(false, { save: false });
+    galaxy.setLookOf('body', 'whole');
+    remember('nexus.looks', JSON.stringify(galaxy.looks));
+  }
   const saved = fresh ? null : recallPref('nexus.mode');
-  setMode(saved && MODES.some((m) => m.id === saved) ? saved : 'web', { save: false });
+  if (recallPref('nexus.studio') !== '0' && !galaxy.blind) tuner.open();
+  setMode(saved && MODES.some((m) => m.id === saved) ? saved : 'body');
+  if (galaxy.blind) { togglePages(true, { save: false }); toggleAssist(true, { save: false }); }
   renderCounts();
   api.syncStatus().then(renderSyncStatus).catch(() => renderSyncStatus(null));
   renderLiveStatus(state.settings.recordLive);

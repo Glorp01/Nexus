@@ -1,7 +1,7 @@
 {
   "name": "nexus",
   "productName": "Nexus",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Nexus — one AI second brain shared by Claude, ChatGPT and Gemini.",
   "main": "main.js",
   "private": true,

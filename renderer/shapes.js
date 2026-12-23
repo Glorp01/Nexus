@@ -1,10 +1,12 @@
 // The Shapes view: the same entries as a network, clouds, a sphere, shells, a wheel, ribbons, a grid, a tree,
 // a treemap or a timeline. Each one says where entries sit and where their grain goes. Desktop only.
+import { ARRANGEMENTS, STRUCTURES } from './arrangements.js';
 import { random } from './brainlooks.js';
 import { tiles } from './think.js';
 import { Sheet, V, banded, bell, clamp, dates, groupBy, lerp, smooth, spanOf, speck } from './dims.js';
 
 export const SHAPE_LOOKS = [
+  ...STRUCTURES,
   { id: 'network', name: 'Network', text: 'Every entry is a nerve cell. Its fine branches reach for the entries it is linked to, and linked ones pull each other close.', by: null },
   { id: 'clusters', name: 'Clusters', text: 'One cloud for each group. The bigger the cloud, the more it holds.', by: 'topic' },
   { id: 'sphere', name: 'Sphere', text: 'All of it on the surface of one globe, with a region for each group and links running through the middle.', by: 'topic' },
@@ -13,7 +15,7 @@ export const SHAPE_LOOKS = [
   { id: 'ribbons', name: 'Ribbons', text: 'One ribbon for each group, running through time. It rises where you saved more.', by: 'topic' },
   { id: 'grid', name: 'Grid', text: 'Groups side by side in equal squares per entry, so sizes can be compared.', by: 'topic' },
   { id: 'tree', name: 'Tree', text: 'From the centre out: groups, then what they are made of, then every entry. Click a name to open that branch.', by: 'topic' },
-  { id: 'treemap', name: 'Treemap', text: 'The area of each block is how much it holds. Inside each group, blocks for its parts.', by: 'topic' },
+  { id: 'treemap', name: 'Treemap', also: 'kind', text: 'The area of each block is how much it holds. Inside each group, blocks for its parts.', by: 'topic' },
   { id: 'timeline', name: 'Timeline', text: 'One lane for each group, oldest on the left. The threads join entries in the order you saved them.', by: 'topic' },
 ];
 
@@ -62,6 +64,7 @@ export function waveOf(list, t0, t1, n = 72, soft = 2.2) {
 export const sample = (a, u) => { const x = clamp(u, 0, 1) * a.length - 0.5, i = Math.floor(x), f = x - i; return lerp(a[clamp(i, 0, a.length - 1)], a[clamp(i + 1, 0, a.length - 1)], f); };
 
 const DRAW = {
+  ...ARRANGEMENTS,
   network(S, { list, links, groups }) {
     const at = organic(list, links, groups.length);
     list.forEach((n, i) => S.seat.set(n, at[i]));
@@ -192,12 +195,17 @@ const DRAW = {
     return { flat: true, fit: { w: 62, h: 56 }, cam: { ...FRONT, target: [0, 0, 0] }, size: 0.5, grainSize: 0.95, grainTone: 1.3, close: 26, links: { rest: 0.3, idle: 'share', share: 0, far: 0.3 }, bend: (p, q, m) => m.multiplyScalar(0.5) };
   },
   treemap(S, { list }) {
-    const G = groupBy(list, S.ctx.by, S.ctx, { max: 24 }), then = S.ctx.by === 'kind' ? 'topic' : 'kind', W = 74, H = 42;
+    const G = groupBy(list, S.ctx.by, S.ctx, { max: 24 }), then = S.ctx.also, W = 74, H = 42;
     for (const t of tiles(G.map((g) => ({ ...g, n: g.list.length })), -W / 2, -H / 2, W, H)) {
-      const head = Math.min(2.2, t.h * 0.22), x = t.x + 0.35, y = t.y + 0.35, w = Math.max(0.1, t.w - 0.7), h = Math.max(0.1, t.h - 0.7 - head);
-      for (const p of tiles(groupBy(t.list, then, S.ctx, { max: 12 }).map((g) => ({ ...g, n: g.list.length })), x, y, w, h)) { S.pack(banded(p.list, S.ctx), p.x + 0.12, p.y + 0.12, Math.max(0.05, p.w - 0.24), Math.max(0.05, p.h - 0.24)); if (p.w > 4 && p.h > 3) S.box(p.x, p.y, p.w, p.h, 0.06); }
-      S.box(t.x + 0.12, t.y + 0.12, t.w - 0.24, t.h - 0.24, 0.24);
-      S.name(t, [t.x + 0.7, t.y + t.h - 0.35 - head / 2, 0], 'left');
+      const pad = Math.min(0.35, 0.08 * t.h, 0.08 * t.w), head = t.h > 3 ? Math.min(2.2, t.h * 0.22) : 0;
+      const x = t.x + pad, y = t.y + pad, w = t.w - 2 * pad, h = t.h - 2 * pad - head;
+      for (const p of tiles(groupBy(t.list, then, S.ctx, { max: 12 }).map(g => ({ ...g, n: g.list.length })), x, y, w, h)) {
+        const edge = Math.min(0.12, p.w / 8, p.h / 8);
+        S.pack(banded(p.list, S.ctx), p.x + edge, p.y + edge, p.w - 2 * edge, p.h - 2 * edge, 0.81);
+        if (p.w > 4 && p.h > 3) S.box(p.x, p.y, p.w, p.h, 0.1);
+      }
+      S.box(t.x + pad / 2, t.y + pad / 2, t.w - pad, t.h - pad, 0.25);
+      if (head && t.w > 4) S.name(t, [t.x + 0.7, t.y + t.h - pad - head / 2, 0], 'left');
     }
     const cell = Math.sqrt((W * H) / list.length);
     return { flat: true, fit: { w: W + 5, h: H + 15 }, cam: { ...FRONT, target: [0, 3.4, 0] }, size: clamp(cell * 0.55, 0.3, 1), grainSize: 1.1, grainTone: 1.4, close: 26, links: { rest: 0.3, idle: 'share', share: 0, far: 0.3 } };

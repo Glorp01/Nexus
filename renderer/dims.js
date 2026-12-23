@@ -13,10 +13,28 @@ export const bell = (r) => r() + r() + r() - 1.5; // about -1.5 to 1.5, mostly n
 // ------------------------------------------------------------ colour
 export const INKS = [['topic', 'Topic'], ['kind', 'Kind'], ['source', 'AI'], ['age', 'Age']];
 export const AI_RGB = { claude: [0.93, 0.5, 0.33], openai: [0.13, 0.76, 0.6], gemini: [0.36, 0.58, 1], other: [0.66, 0.68, 0.72] };
+export const PALETTES = {
+  ocean: [[0.21, 0.32, 1], [0.38, 0.67, 1], [0.71, 0.94, 1]],
+  ember: [[0.9, 0.2, 0.09], [1, 0.54, 0.12], [1, 0.91, 0.54]],
+  rose: [[0.67, 0.19, 0.38], [1, 0.5, 0.51], [1, 0.83, 0.66]],
+  frost: [[0.42, 0.49, 0.57], [0.7, 0.78, 0.84], [1, 1, 1]],
+};
 const OLD = [0.16, 0.34, 0.95], MIDWAY = [0.62, 0.36, 0.95], NEW = [1, 0.72, 0.3];
 const blend = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 /** The colour of an entry under the current choice. */
-export function inks({ opts, rgb, kind, domain }) {
+export function inks(ctx) {
+  const base = colours(ctx);
+  const stops = PALETTES[ctx.opts.palette];
+  if (!stops) return base;
+  // Equal categories keep equal colours even when the layout or filters change.
+  return n => {
+    const [r, g, b] = base(n);
+    const t = ctx.opts.colour === 'age' ? clamp((n.t - ctx.domain.t0) / Math.max(1, ctx.domain.t1 - ctx.domain.t0), 0, 1)
+      : (r * 0.5 + g * 1.7 + b * 2.33) % 1;
+    return t < 0.5 ? blend(stops[0], stops[1], t * 2) : blend(stops[1], stops[2], t * 2 - 1);
+  };
+}
+function colours({ opts, rgb, kind, domain }) {
   const by = opts.colour || 'topic', span = Math.max(1, domain.t1 - domain.t0);
   if (by === 'kind') return kind;
   if (by === 'source') return (n) => AI_RGB[n.source] || AI_RGB.other;
@@ -40,6 +58,9 @@ export const DIMS = {
   tag: { name: 'Tag', key: (n) => (n.item.tags || [])[0] || '', label: (k) => k || 'No tag' }, // an entry sits in one place, so its first tag decides
   importance: { name: 'Importance', ordered: true, key: (n) => (n.kind === 'memory' ? n.item.importance || 3 : 0), label: (k) => (k ? `${k} of 5` : 'Not rated') },
   used: { name: 'Times used', ordered: true, key: (n) => Math.min(4, Math.ceil(Math.log2(uses(n) + 1))), label: (k) => ['Never', 'Once', '2 to 3', '4 to 7', '8 or more'][k] },
+  day: { name: 'Day', ordered: true, time: true, key: n => new Date(n.t).setHours(0, 0, 0, 0), label: k => fmt(k, { month: 'short', day: 'numeric', year: '2-digit' }) },
+  year: { name: 'Year', ordered: true, time: true, key: n => new Date(n.t).getFullYear(), label: String },
+  folder: { name: 'Folder', key: (n, ctx) => n.item.cwd || ctx.topics[n.group]?.folder || '', label: k => k.split(/[\\/]/).filter(Boolean).pop() || 'No folder' },
   week: { name: 'Week', ordered: true, time: true, key: (n) => weekOf(n.t), label: (k) => fmt(k, { month: 'short', day: 'numeric' }) },
   month: { name: 'Month', ordered: true, time: true, key: (n) => monthOf(n.t), label: (k) => fmt(k, { month: 'short', year: 'numeric' }) },
   weekday: { name: 'Weekday', ordered: true, key: (n) => (new Date(n.t).getDay() + 6) % 7, label: (k) => WEEKDAY[k] },
@@ -49,7 +70,7 @@ export const DIMS = {
 /** Entries in groups: [{ key, name, list }]. Ordered ones stay in order; the others go from big to small. */
 export function groupBy(list, id, ctx, { max = 12, sort = null } = {}) {
   const d = DIMS[id] || DIMS.topic, m = new Map();
-  for (const n of list) { const k = d.key(n); if (!m.has(k)) m.set(k, []); m.get(k).push(n); }
+  for (const n of list) { const k = d.key(n, ctx); if (!m.has(k)) m.set(k, []); m.get(k).push(n); }
   const out = [...m].map(([key, l]) => ({ key, name: d.label(key, ctx), list: l, topic: d === DIMS.topic ? ctx.topics[key]?.id : null }));
   if (d.ordered && sort !== 'size') {
     out.sort((a, b) => a.key - b.key);

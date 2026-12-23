@@ -8,7 +8,7 @@ gets the memories that matter from all the others, so you never have to explain 
 
 Everything stays on your own computer. There is no Nexus account and no Nexus server.
 
-![The Web view: every topic is a hub, its chats hang off it, and every memory hangs off the chat it came from](screenshots/web.png)
+![Neural Current groups recent entries in a particle brain and traces older entries along coloured topic strands](screenshots/neural.png)
 
 ## Download
 
@@ -42,13 +42,15 @@ Everything stays on your own computer. There is no Nexus account and no Nexus se
   the window. Your old chats land on the map straight away, and Nexus distills them into memories.
 - **See your brain.** The same entries fly between several views: a linked graph, a galaxy of
   topics, a 3D brain, timelines and more. Search everything with `Ctrl+K`.
-- **A body made of your memories.** *Body* draws a person out of particles: your newest memories glow
-  in the brain, notes sit on the spine and every topic runs along its own nerves. Look at the
-  skeleton, spine, nerves or brain alone.
-- **Shapes and living charts.** *Shapes* arranges the same entries as clusters, a sphere, a wheel, a
-  tree, a treemap, a timeline and more. *Data* turns them into 14 charts, from an activity clock to
-  a stream of topics, where every particle belongs to a real entry. Press `V` to change grouping,
-  colours, axes, dates, glow and motion, and save setups you like.
+- **Follow a topic through time.** *Neural* opens in Current. Recent entries form a particle brain
+  and older entries trail into coloured strands. Choose Cascade, Bloom, Spine, Drift or Cortex for
+  a different perspective. Select a particle to open the entry behind it.
+- **Move between views.** Choose from 14 layouts in *Shapes* and 20 charts in *Data*. Drag the
+  slider to watch the same entries move between Neural and your last shape or chart.
+- **Focus the map.** Drag across the activity strip to select a period. Double-click it to clear
+  the dates. Open *Brief* to read decisions, questions, plans, notes and chats in the selection.
+- **Set up your workspace.** Press `V` for filters, grouping, axes, colours, motion and saved views.
+  Use `B` to cycle through layouts, `L` for links and `W` for words. `Ctrl+J` opens the assistant.
 - **Explore it as pages.** Press `E` for an overview of what your brain holds and how it grew, cards
   you can filter, a day-by-day journal, and a picture of which AI each memory came through.
 - **See the numbers.** *Charts* shows how your attention moved between topics, your pace with an
@@ -73,11 +75,11 @@ Everything stays on your own computer. There is no Nexus account and no Nexus se
 
 ![Creating your Nexus account on first launch](screenshots/signup.png)
 
-![The Body view: a skeleton in which every topic owns some of the bones](screenshots/body.png)
+![The Brief panel beside Neural in the Ocean palette](screenshots/brief.png)
 
-![Shapes: every entry on one globe, with a region for each topic](screenshots/shapes.png)
+![Spheres groups entries into one globe per topic](screenshots/shapes.png)
 
-![Data: topics as a stream through time, made of the entries themselves](screenshots/data.png)
+![Spikes shows daily activity as columns of particles](screenshots/data.png)
 
 ![The Galaxy view: topics as constellations](screenshots/galaxy.png)
 

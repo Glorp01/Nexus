@@ -19,7 +19,7 @@ const DISK_OUT = 10.5;
 const DAY = 864e5;
 const MORPH_SECONDS = 1.9;
 const DUST = 4200;
-const GRAINS = 26000;          // the fine particles that the planned views are made of, shared out between the entries
+const GRAINS = 52000;          // the fine particles that the planned views are made of, shared out between the entries
 const HIDDEN = 20;             // a kind no key shows: what a filtered-out entry counts as
 
 export const MODES = [
@@ -88,7 +88,7 @@ export function topicHex(i) {
   return '#' + topicRGB(i).map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, '0')).join('');
 }
 // the same colours, stronger: for the Brain view, where fine points of light carry them
-const vividRGB = (i) => hslRGB(((i * 0.6180339887) + 0.04) % 1, 0.92, 0.6);
+export const vividRGB = (i) => hslRGB(((i * 0.6180339887) + 0.04) % 1, 0.92, 0.6);
 // a month's colour on the wheel: January red round to December violet
 export const monthRGB = (t) => spectral((new Date(t).getMonth() + 0.5) / 12, 0.66);
 
@@ -166,7 +166,7 @@ function hslRGB(h, s, l) {
 }
 const spectral = (t, l = 0.6) => hslRGB(Math.min(Math.max(t, 0), 1) * 0.8, 0.92, l); // red → violet
 const scale3 = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
-const KIND_RGB = KINDS.map((k) => hexRGB(k.color));
+export const KIND_RGB = KINDS.map((k) => hexRGB(k.color));
 const SOURCE_RGB = Object.fromEntries(Object.entries(SOURCES).map(([k, v]) => [k, hexRGB(v.color)]));
 
 // Calendar units for axes and strata layers.
@@ -805,6 +805,7 @@ void main() {
 
 const LINE_VERT = /* glsl */`
 attribute vec3 aCol;
+attribute float aPhase;
 attribute float aAlpha;
 attribute float aBorn;
 attribute float aGroup;
@@ -824,7 +825,8 @@ void main() {
   pos.xz = mat2(cos(sw), -sin(sw), sin(sw), cos(sw)) * pos.xz;
   float dim = (uFocus >= 0. && aGroup > -5. && abs(aGroup - uFocus) > .5) ? .2 : 1.;
   float rv = aT >= 0. ? clamp((uReveal - aT) / .012, 0., 1.) : 1.;
-  vA = aAlpha * age * dim * uFade * rv * mix(1., .22, uLit);
+  float wave = aPhase < 0. ? 0. : 1. - smoothstep(.0, .047, abs(fract(aPhase - uTime * .145) - .5));
+  vA = aAlpha * (1. + 2.65 * wave) * age * dim * uFade * rv * mix(1., .22, uLit);
   vC = aCol;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.);
 }`;
@@ -864,7 +866,9 @@ function linesGeometry(segs) {
   const M = Math.max(segs.length, 1);
   const pos = new Float32Array(M * 6), col = new Float32Array(M * 6), alpha = new Float32Array(M * 2);
   const born = new Float32Array(M * 2).fill(-1000), grp = new Float32Array(M * 2).fill(-9), t = new Float32Array(M * 2).fill(-1);
+  const phase = new Float32Array(M * 2).fill(-1);
   segs.forEach((s, i) => {
+    if (s.phase != null) { phase[i * 2] = s.phase; phase[i * 2 + 1] = s.endPhase; }
     pos.set(s.a, i * 6);
     pos.set(s.b, i * 6 + 3);
     col.set(s.col || WHITE, i * 6);
@@ -878,6 +882,7 @@ function linesGeometry(segs) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('aCol', new THREE.BufferAttribute(col, 3));
+  g.setAttribute('aPhase', new THREE.BufferAttribute(phase, 1));
   g.setAttribute('aAlpha', new THREE.BufferAttribute(alpha, 1));
   g.setAttribute('aBorn', new THREE.BufferAttribute(born, 1));
   g.setAttribute('aGroup', new THREE.BufferAttribute(grp, 1));
@@ -1159,7 +1164,7 @@ export class Galaxy {
     u.uGrain.value = graph ? 0.016 : 0.012;
     u.uVignette.value = matte ? 0.9 : graph ? 0.72 : 0.66;
     u.uLift.value = graph && !matte ? 1 : 0;
-    u.uBase.value = matte ? 0.043 : 0; // #0b0b0b: the same matte charcoal as the panels around the map
+    u.uBase.value = matte ? 0.004 : 0;
     this.post.down.uniforms.uThreshold.value = graph ? 0.4 : 0.32;
     if (this.labelsEl) this.labelsEl.classList.toggle('graph-look', graph);
   }
@@ -1307,7 +1312,7 @@ export class Galaxy {
 
   _rebuildGrains() {
     if (!this.forms) return;
-    const N = this.nodes.length, per = N ? THREE.MathUtils.clamp(Math.floor((GRAINS * this.tune.density) / N), 1, 480) : 0;
+    const N = this.nodes.length, per = N ? THREE.MathUtils.clamp(Math.floor((GRAINS * this.tune.density) / N), 1, 980) : 0;
     const was = this.grainAt && { at: this.grainAt, per: this.grainPer, ...this._morphState(this.grainGeo) };
     const g = pointsGeometry(N * per), a = g.attributes;
     this.grainPer = per; this.grainAt = new Map();
@@ -1341,9 +1346,9 @@ export class Galaxy {
     }
   }
 
-  _layoutGrains(mode) {
+  _layoutGrains(mode, preview = null) {
     const per = this.grainPer, total = this.nodes.length * per, pos = new Float32Array(Math.max(total, 1) * 3), col = new Float32Array(Math.max(total, 1) * 3);
-    const p = this.families[mode] ? this.plan : null, own = this.starGeo.attributes.aColor.array;
+    const p = preview || (this.families[mode] ? this.plan : null), own = this.starGeo.attributes.aColor.array;
     const o = { x: 0, y: 0, z: 0, r: 0, g: 0, b: 0 };
     if (p?.dots && !p.bag) { p.bag = []; for (let i = 0; i < p.dots.l.length / 4; i++) (p.bag[Math.max(0, p.dots.l[i * 4 + 1] + 1)] ||= []).push(i); } // a look with a body of its own: its dots, by topic
     this.nodes.forEach((n, i) => {
@@ -1430,6 +1435,7 @@ export class Galaxy {
 
   // ---------------------------------------------------------- data
   setData({ clusters, memories, chats, notes = [], seeds = [] }, { animate = true } = {}) {
+    this.scrubbing = false;
     const now = this.time;
     const order = clusters.slice().sort((a, b) => a.createdAt - b.createdAt);
     const counts = new Map();
@@ -1445,7 +1451,7 @@ export class Galaxy {
       const reg = regions[i];
       const brainCenter = cortex(toWorld(reg.lateral, reg.side), reg.side, 0);
       brainCenter.add(new THREE.Vector3(reg.side * 2.6, 2.2, 0));
-      return { id: c.id, name: c.name, center: SLOTS[i % SLOTS.length].clone(), brainCenter, region: reg, count: counts.get(c.id) || 0, index: i, summary: c.summary };
+      return { id: c.id, name: c.name, folder: c.folder, center: SLOTS[i % SLOTS.length].clone(), brainCenter, region: reg, count: counts.get(c.id) || 0, index: i, summary: c.summary };
     });
 
     const chatsById = new Map(chats.map((c) => [c.id, c]));
@@ -1504,13 +1510,14 @@ export class Galaxy {
     }
 
     this.nodes = nodes;
+    this._relFresh = false;
     this.nodeMap = new Map(nodes.map((n, i) => { n.idx = i; return [n.id, n]; }));
     this.seeds = seeds.slice();
     if (this.selectedSeed && !this.seeds.some((s) => s.id === this.selectedSeed)) this.selectedSeed = null;
 
     // the record's time span: first entry → now (at least a day)
-    const t1 = Math.max(Date.now(), ...nodes.map((n) => n.t));
-    const t0 = Math.min(t1 - DAY, ...nodes.map((n) => n.t));
+    const t1 = nodes.reduce((t, n) => Math.max(t, n.t), Date.now());
+    const t0 = nodes.reduce((t, n) => Math.min(t, n.t), t1 - DAY);
     this.domain = { t0, t1 };
     for (const n of nodes) n.u = (n.t - t0) / (t1 - t0);
 
@@ -1561,11 +1568,14 @@ export class Galaxy {
     const look = this.looks[mode], key = fam.live ? `${mode}|${look}|${this.rev}|${this.kindMask}|${JSON.stringify(this.opts)}` : `${mode}|${look}`;
     let p = this.plans.get(key);
     if (!p) {
-      if (fam.live) for (const [k, q] of this.plans) if (q !== this.plan && k.startsWith(`${mode}|`) && !k.startsWith(`${mode}|${look}|${this.rev}|`)) this.plans.delete(k); // shortcut: only this look's variants are kept, more if switching feels slow
+      // Each layout can retain many thousands of particles and curves. Bound live variants.
+      if (fam.live) for (const k of this.plans.keys()) if (k.startsWith(`${mode}|`)) this.plans.delete(k);
       const shown = fam.live ? (n) => !n.off && (this.kindMask >> n.kindIdx) & 1 : () => true;
       const groups = this.clusterInfo.map(() => []), list = this.nodes.filter(shown);
       for (const n of list) groups[n.group].push(n);
-      p = fam.plan(look, { nodes: this.nodes, list, groups, counts: groups.map((g) => g.length), links: rel.links, of: rel.of, rgb: vividRGB, kind: (n) => KIND_RGB[n.kindIdx], tall: this.tall, topics: this.clusterInfo, domain: this.domain, opts: this.opts });
+      const ctx = { nodes: this.nodes, list, groups, counts: groups.map(g => g.length), links: rel.links, of: rel.of, rgb: vividRGB, kind: n => KIND_RGB[n.kindIdx], tall: this.tall, topics: this.clusterInfo, domain: this.domain, opts: this.opts };
+      p = fam.plan(look, ctx);
+      if (fam.live) p.preview = other => this.families[other].plan(this.looks[other], { ...ctx });
       p.seat = new Map([...p.seat].map(([n, at]) => [n.id, at]));
       this.plans.set(key, p);
       if (p.body && !this.bodies.includes(p.body)) this._addBody(p.body);
@@ -1614,7 +1624,7 @@ export class Galaxy {
     this._markKinds();
     if (this.fam?.live) this._refly(); else if (!this.pendingSwap) this._buildLinks();
   }
-  get shownCount() { return this.nodes.filter((n) => !n.off).length; }
+  get shownCount() { return this.nodes.filter((n) => !n.off && ((this.kindMask >> n.kindIdx) & 1)).length; }
   _kindOf(n) { return n.off ? HIDDEN : n.kindIdx; }
   _markKinds() {
     const a = this.starGeo.attributes.aKind;
@@ -1629,9 +1639,44 @@ export class Galaxy {
     if (this.forms && this.tune.density !== old.density && this.starGeo) { this._rebuildGrains(); this._snap(this.grainGeo, this._layoutGrains(this.mode)); }
     if (this.tune.near !== old.near && !this.pendingSwap && this.starGeo) this._buildLinks();
   }
+  // While the user drags, the shader reads a second set of seats. Only upload
+  // the endpoints once, then move the same particles with one uniform per frame.
+  scrub(other, fraction) {
+    if (!this.plan?.preview || !this.fam?.live || !this.nodes.length) return;
+    if (!this.scrubbing) {
+      const p = this.plan.preview(other);
+      p.seat = new Map([...p.seat].map(([n, at]) => [n.id, at]));
+      const grains = this._layoutGrains(other, p);
+      const ratio = this._fitBox(this.plan.fit.w, this.plan.fit.h) / this._fitBox(p.fit.w, p.fit.h);
+      const src = p.cam.target, dst = this.plan.cam.target;
+      const put = (geo, pos, col) => {
+        const { aFrom, aColFrom } = geo.attributes;
+        for (let j = 0; j < pos.length; j++) aFrom.array[j] = (pos[j] - src[j % 3]) * ratio + dst[j % 3];
+        aColFrom.array.set(col);
+        aFrom.needsUpdate = aColFrom.needsUpdate = true;
+      };
+      const pos = new Float32Array(this.nodes.length * 3), col = new Float32Array(pos.length);
+      for (const n of this.nodes) {
+        (p.seat.get(n.id) || n.pos).toArray(pos, n.idx * 3);
+        col.set(p.colour(n), n.idx * 3);
+      }
+      put(this.starGeo, pos, col);
+      put(this.grainGeo, grains.pos, grains.col);
+      this._setHover(-1, null);
+      this.scrubbing = true;
+    }
+    this.fade = this.fadeGoal = 0;
+    this.morph = THREE.MathUtils.clamp(fraction, 0, 1);
+  }
+  endScrub() {
+    this.scrubbing = false;
+    this.fadeGoal = 1;
+  }
+
   /** The current view, laid out again: everything flies to its new place. */
   _refly(aim = false) {
     if (!this.starGeo) return;
+    this.scrubbing = false;
     this._flyTo(this.starGeo, this._layoutData(this.mode));
     if (this.grainGeo) this._flyTo(this.grainGeo, this._layoutGrains(this.mode));
     this.morph = 0;
@@ -2666,6 +2711,7 @@ export class Galaxy {
 
   setMode(mode) {
     if (!MODE_CFG[mode] || mode === this.mode) return;
+    this.scrubbing = false;
     this.mode = mode;
     this._flyTo(this.starGeo, this._layoutData(mode));
     if (this.grainGeo) this._flyTo(this.grainGeo, this._layoutGrains(mode));
@@ -2813,11 +2859,15 @@ export class Galaxy {
   // ---------------------------------------------------------- neural links
   /** What every entry is linked to; worked out again only when the entries themselves change. */
   _relations() {
+    if (this._relFresh) return this._relCache;
     let sig = this.nodes.length;
     for (const n of this.nodes) sig = Math.imul(sig ^ hashStr(`${n.id}|${n.clusterId}|${n.item.updatedAt || 0}|${(n.item.sources || []).length}`), 16777619) >>> 0;
     if (this._relCache?.sig !== sig) this._relCache = { sig, ...relate(this.nodes, this.nodeMap) };
+    this._relFresh = true;
     return this._relCache;
   }
+
+  relations() { return this.neural ? this._relations().links : []; }
 
   /** What an entry connects to: { linked: [node], related: [{ node, why }] }, strongest first. */
   connectionsOf(id) {
@@ -3224,7 +3274,7 @@ export class Galaxy {
   }
 
   _pick(x, y, slop = 7) {
-    if (this.morph < 1) return null;
+    if (this.scrubbing || this.morph < 1) return null;
     // pointer positions are window coordinates; the map may not start at the window's corner
     const box = this.canvas.getBoundingClientRect();
     x -= box.left; y -= box.top;
@@ -3356,8 +3406,8 @@ export class Galaxy {
 
     // mode transition: fly, then swap lines/guides/labels while they're faded out
     const cfg = this._cfg();
-    if (this.morph < 1) this.morph = Math.min(1, this.morph + dt / (this.tune.calm ? 0.05 : MORPH_SECONDS));
-    if (this.pendingSwap && this.morph >= 0.72) { this.pendingSwap = false; this._rebuildExtras(); this.fadeGoal = 1; }
+    if (!this.scrubbing && this.morph < 1) this.morph = Math.min(1, this.morph + dt / (this.tune.calm ? 0.05 : MORPH_SECONDS));
+    if (!this.scrubbing && this.pendingSwap && this.morph >= 0.72) { this.pendingSwap = false; this._rebuildExtras(); this.fadeGoal = 1; }
     this.fade += (this.fadeGoal - this.fade) * (1 - Math.exp(-dt * (this.fadeGoal ? 2.6 : 10)));
     const km = 1 - Math.exp(-dt * 2.2);
     for (const key of ['hole', 'bg', 'dust', 'comets']) this.mix[key] += (cfg[key] - this.mix[key]) * km;
@@ -3438,7 +3488,7 @@ export class Galaxy {
       this.linkMesh.visible = this.linksOn && this.fade > 0.01;
       lu.uRes.value.set(this.post.internalWidth, this.post.internalHeight);
       lu.uPx.value = this.dpr * scale;
-      lu.uTime.value = this.time;
+      lu.uTime.value = this.tune.calm ? 0 : this.time;
       lu.uFade.value = this.fade * this.tune.links;
       lu.uFocus.value = this.focusGroup;
       lu.uHover.value = this.hoverIdx;
@@ -3479,9 +3529,9 @@ export class Galaxy {
     this.cometLineMat.uniforms.uFade.value = this.mix.comets;
     this.cometLineMat.uniforms.uGain.value = scale;
     for (const [m, fade] of [[this.lineMat, this.fade], [this.guideMat, this.fade], [this.sweepMat, 1]]) {
-      m.uniforms.uTime.value = this.time;
+      m.uniforms.uTime.value = this.tune.calm ? 0 : this.time;
       m.uniforms.uFocus.value = m === this.lineMat ? this.focusGroup : -1;
-      m.uniforms.uFade.value = fade;
+      m.uniforms.uFade.value = m === this.lineMat && this.fam && this.plan?.linkLines ? (this.linksOn ? fade * this.tune.links : 0) : fade;
       m.uniforms.uReveal.value = this.reveal;
       m.uniforms.uGain.value = scale;
       m.uniforms.uLit.value = m === this.sweepMat ? 0 : m === this.guideMat ? this.lit * 0.45 : this.lit; // guides only dim a little, so the layout stays readable
@@ -3628,6 +3678,10 @@ export class Galaxy {
       if (l.align === 'right') p.x = Math.max(p.x, (l.w ||= l.el.offsetWidth) + 10); // never cut off at the edge
       l.el.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) ${shift[l.align] || shift.center}`;
       l.el.style.opacity = o.toFixed(3);
+      if (l.el.tagName === 'BUTTON') {
+        l.el.style.pointerEvents = o > 0.5 ? 'auto' : 'none';
+        l.el.tabIndex = o > 0.5 ? 0 : -1;
+      }
     }
     this._updateWords();
   }
@@ -3645,8 +3699,8 @@ export class Galaxy {
       && !n.off && (!this.litIds || this.litIds.has(n.id)) && ((this.kindMask >> n.kindIdx) & 1));
     if (!pool.length) return;
     const center = this._project(new THREE.Vector3());
-    const left = this.insetGoal > 0 ? 500 : w * 0.07;
-    const right = this.insetGoal < 0 ? w - 430 : w * 0.93;
+    const left = Math.max(10, this.insetGoal) + w * 0.04;
+    const right = w * 0.96 + Math.min(0, this.insetGoal);
     const taken = this.words.list.map((x) => this._project(this._live(x.node.pos)));
     for (let tries = 0; tries < 16; tries++) {
       const n = pool[Math.floor(Math.random() * pool.length)];
@@ -3656,13 +3710,14 @@ export class Galaxy {
       const p = this._project(this._live(n.pos));
       if (this._behind(n) || p.behind || p.x < left || p.x > right || p.y < (this.tall ? this.frame.top + 30 : h * 0.16) || p.y > (this.tall ? h - this.frame.bottom - 30 : h * 0.8)) continue;
       if (this.extrasMode === 'galaxy' && this.look === 'space' && Math.hypot(p.x - center.x, p.y - center.y) < 150) continue;
-      if (taken.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 220)) continue;
+      if (taken.some(q => this.mode === 'body' ? Math.abs(q.y - p.y) < 34 && Math.abs(q.x - p.x) < 250 : Math.hypot(q.x - p.x, q.y - p.y) < 220)) continue;
       const el = document.createElement('button');
       el.className = 'word';
-      const flip = p.x > (left + right) / 2;
+      const flip = this.mode === 'body' && w > 620 ? p.x < (left + right) / 2 : p.x > (left + right) / 2;
       el.classList.toggle('flip', flip);
       el.innerHTML = '<i></i><span></span>';
-      el.querySelector('span').textContent = text.length > 78 ? `${text.slice(0, 76).trimEnd()}…` : text;
+      const limit = this.mode === 'body' ? 42 : 78;
+      el.querySelector('span').textContent = text.length > limit ? `${text.slice(0, limit - 1).trimEnd()}…` : text;
       el.addEventListener('click', (e) => { e.stopPropagation(); this.cb.onSelect?.(n); });
       this.labelsEl.appendChild(el);
       this.words.list.push({ el, node: n, born: performance.now(), life: 7 + Math.random() * 2, flip });
@@ -3674,11 +3729,11 @@ export class Galaxy {
     const W = this.words;
     if (!this.labelsEl) return;
     const now = performance.now();
-    const calm = W.on && (['galaxy', 'brain', 'rings', 'web'].includes(this.extrasMode) || (this.fam && !this.plan?.flat)) && this.morph >= 1 && this.fade > 0.9
+    const calm = W.on && !this.tune.calm && !this.paused && (['galaxy', 'brain', 'rings', 'web'].includes(this.extrasMode) || (this.fam && !this.plan?.flat)) && this.morph >= 1 && this.fade > 0.9
       && !this.replaying && this.time - this.lastInteract > 2.5 && this.hoverIdx < 0 && !document.hidden;
-    if (calm && now > W.next && W.list.length < (this.tall ? 1 : 2)) {
+    if (calm && now > W.next && W.list.length < (this.tall ? 1 : this.mode === 'body' ? 6 : 2)) {
       this._spawnWord();
-      W.next = now + 4800 + Math.random() * 3200;
+      W.next = now + (this.mode === 'body' ? 1150 + Math.random() * 750 : 4800 + Math.random() * 3200);
     }
     W.list = W.list.filter((x) => {
       let age = (now - x.born) / 1000;

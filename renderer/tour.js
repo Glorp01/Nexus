@@ -1,6 +1,7 @@
 // The short tour after sign-up (and from the search box: "Take the tour"): one lit spot at a time.
 const STEPS = [
   ['#stage', 'This is your brain', 'Every memory, chat and note is a dot, grouped by topic. Click one to read it, drag to move around and scroll to zoom. The buttons along the top draw the same entries in other ways.'],
+  ['[data-rib="graph"]', 'Open your Brief', 'See decisions, questions and plans from the entries on the map. Select one to read it, or press V to change the view and filter by topic or date.'],
   ['[data-rib="explore"]', 'Explore it as pages', 'An overview, cards you can filter, a day-by-day journal and where each memory came from. Tidy up finds memories that repeat or disagree. Press E to open it.'],
   ['#pages', 'Everything in a list', 'Your notes, memories, chats and topics. Ctrl+K searches all of it from anywhere.', 'pages'],
   ['#assistant', 'Ask any of your AIs', 'Claude, ChatGPT and Gemini all answer from this one brain, and what you tell one, the others know.', 'assist'],

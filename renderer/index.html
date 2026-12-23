@@ -10,12 +10,13 @@
   <link rel="stylesheet" href="explore.css" />
   <link rel="stylesheet" href="explore-more.css" />
   <link rel="stylesheet" href="tuner.css" />
+  <link rel="stylesheet" href="workspace.css" />
 </head>
 <body>
   <div id="gate" class="hidden"><div class="gate-card"><img src="logo.png" alt="" class="gate-logo" /><div id="gate-body"></div></div><div class="gate-foot">Your account and your brain live only on this PC. Nexus has no servers.</div></div>
   <!-- title bar: brand, sidebar, views, search, actions; the window's own buttons sit at the far right -->
   <header id="titlebar">
-    <div class="tb-brand" title="Nexus"><img class="logo" src="logo.png" width="24" height="24" alt="" draggable="false"></div>
+    <div class="tb-brand" title="Nexus"><img class="logo" src="logo.png" width="24" height="24" alt="" draggable="false"><span>Nexus</span></div>
     <button class="tb-ic" id="pages-btn" title="Toggle sidebar (Ctrl+P)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/></svg></button>
     <nav id="modes" aria-label="View"></nav>
     <button class="tb-search" id="search-btn" title="Search your brain or run a command"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><span>Search or run a command</span><kbd>Ctrl K</kbd></button>
@@ -29,7 +30,7 @@
   <div id="app">
     <!-- ribbon: one icon per place -->
     <nav id="ribbon" aria-label="Go to">
-      <button data-rib="graph" title="Graph (G)"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="7" r="2.2"/><circle cx="17.5" cy="6" r="2.2"/><circle cx="12" cy="17.5" r="2.2"/><path d="M8 7.8l2.9 7.8M15.9 7.6l-2.8 8M8.2 6.8l7.1-.6"/></svg></button>
+      <button data-rib="graph" title="Brief · decisions, questions and plans"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="7" r="2.2"/><circle cx="17.5" cy="6" r="2.2"/><circle cx="12" cy="17.5" r="2.2"/><path d="M8 7.8l2.9 7.8M15.9 7.6l-2.8 8M8.2 6.8l7.1-.6"/></svg></button>
       <button data-rib="explore" title="Explore (E)"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="7" height="9" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="5" rx="1.6"/><rect x="4" y="15.5" width="7" height="4.5" rx="1.6"/><rect x="13.5" y="11.5" width="6.5" height="8.5" rx="1.6"/></svg></button>
       <button data-rib="search" title="Search (Ctrl+K)"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg></button>
       <button data-rib="agents" title="Agents (A)"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2.4"/><circle cx="12" cy="12" r="6.2"/><path d="M12 3.5v3M12 17.5v3M3.5 12h3M17.5 12h3"/></svg></button>
@@ -42,7 +43,10 @@
       <button data-rib="when" id="when-btn" title="Activity (T)"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16"/><path d="M7 16.5v-5M11 16.5V7M15 16.5v-7M19 16.5v-3"/></svg></button>
       <button data-rib="table" title="Table"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 4.5v15"/></svg></button>
       <button data-rib="twin" title="Your twin"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.8-3.8 3.6-6 7-6s6.2 2.2 7 6"/></svg></button>
+      <button data-rib="journal" title="Journal"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M8 3v4m8-4v4M4 10h16M8 14h8m-8 3h5"/></svg></button>
+      <button data-rib="review" title="Review"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 1 2 6M3 6v6h6m0 1 2 2 5-6"/></svg></button>
       <div class="rib-fill"></div>
+      <button id="overview-map" title="Explore connections" aria-label="Explore connections"><canvas width="248" height="202"></canvas></button>
       <button data-rib="import" title="Import chat history"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M4.5 15.5v2a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-2"/></svg></button>
       <button data-rib="devices" title="Devices and sync"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="3" width="10" height="18" rx="2.4"/><path d="M10.7 17.8h2.6"/></svg></button>
       <button id="settings-btn" title="Settings (Ctrl+,)"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
@@ -70,9 +74,17 @@
 
     <!-- the map -->
     <main id="stage">
+      <aside id="studio" aria-label="View controls">
+        <section id="mode-caption"></section>
+        <aside id="tuner" class="hidden" aria-label="Adjust this view"></aside>
+        <section id="topic-key" aria-label="Visible topics"></section>
+      </aside>
+      <div id="viewport">
       <canvas id="galaxy"></canvas>
       <div id="labels"></div>
-      <section id="mode-caption"></section>
+      <button id="open-studio" title="Open view controls (V)"></button>
+      <div id="empty-map" class="hidden"></div>
+      <button id="activity-strip" title="Drag to filter by time, double-click to reset dates. Press Enter for Activity." aria-label="Activity by date"><canvas width="356" height="74"></canvas><span></span></button>
       <div id="legend" aria-label="Entry kinds"></div>
       <div id="litbar" class="hidden" role="status"></div>
       <div id="replay" class="hidden">
@@ -92,8 +104,9 @@
     <button data-act="tune" id="tune-btn" title="Adjust this view (V)"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button>
     <button data-act="full" title="Full screen"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
       </nav>
+      </div>
       <section id="explore" class="hidden" aria-label="Explore"></section>
-      <aside id="tuner" class="glass hidden" aria-label="Adjust this view"></aside>
+
       <aside id="detail" class="panel hidden"></aside>
     </main>
 

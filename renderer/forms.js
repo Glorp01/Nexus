@@ -1,6 +1,6 @@
-// The planned views that only the desktop app has: Body, Shapes and Data. Each family answers
+// The planned views that only the desktop app has: Neural, Shapes and Data. Each family answers
 // plan(look, ctx) the way BrainLooks does, and gives every entry its share of the grain.
-import { BodyLooks, BODY_LOOKS } from './body.js';
+import { NeuralLooks, NEURAL_LOOKS } from './neural.js';
 import { DIMS, INKS, MEASURES, inks } from './dims.js';
 import { DATA_LOOKS, drawPlot } from './plots.js';
 import { SHAPE_LOOKS, drawShape } from './shapes.js';
@@ -8,7 +8,7 @@ import { WHITE, mix } from './brainlooks.js';
 
 export { DIMS, INKS, MEASURES };
 export const FORM_MODES = [
-  { id: 'body', label: 'Body', kicker: 'Anatomy', looks: BODY_LOOKS },
+  { id: 'body', label: 'Neural', kicker: 'Topic pathways', looks: NEURAL_LOOKS },
   { id: 'shapes', label: 'Shapes', kicker: 'Structure', looks: SHAPE_LOOKS },
   { id: 'data', label: 'Data', kicker: 'Particle charts', looks: DATA_LOOKS },
 ];
@@ -28,4 +28,4 @@ class Drawn {
     return { hub: null, label: null, ...p, id, body: null, size: p.size * few, grain, colour: (n) => mix(ctx.ink(n), WHITE, 0.42) };
   }
 }
-export const makeForms = () => ({ body: new BodyLooks(inks), shapes: new Drawn(SHAPE_LOOKS, drawShape), data: new Drawn(DATA_LOOKS, drawPlot) });
+export const makeForms = () => ({ body: new NeuralLooks(inks), shapes: new Drawn(SHAPE_LOOKS, drawShape), data: new Drawn(DATA_LOOKS, drawPlot) });

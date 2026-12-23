@@ -1,9 +1,11 @@
 // The Data view: charts whose bars, bands and cells are made of the entries themselves. Every entry gets the
 // same amount of grain, so what looks fuller is fuller. Desktop only.
+import { ARRANGEMENTS, CHARTS } from './arrangements.js';
 import { sample, waveOf } from './shapes.js';
 import { MEASURES, Sheet, banded, bell, clamp, dates, groupBy, hourName, lastTouch, lerp, smooth, spanOf, speck, steps } from './dims.js';
 
 export const DATA_LOOKS = [
+  ...CHARTS,
   { id: 'columns', name: 'Columns', text: 'One column for each group, one block for each entry.', by: 'week' },
   { id: 'ranking', name: 'Ranking', text: 'The same as columns, from most to least.', by: 'topic' },
   { id: 'growth', name: 'Growth', text: 'Every entry is a thread that starts on the day you saved it, so the pile only grows.', by: 'topic' },
@@ -28,6 +30,7 @@ const timeAxis = (S, t0, t1, X, y0 = Y0, y1 = Y0 + H, want = 9) => { for (const 
 const cellSize = (area, n) => clamp(Math.sqrt(area / Math.max(1, n)) * 0.62, 0.3, 1.1);
 
 const DRAW = {
+  ...ARRANGEMENTS,
   columns(S, { list, opts }) {
     const G = groupBy(list, S.ctx.by, S.ctx, { max: 32, sort: opts.sort }), most = Math.max(...G.map((g) => g.list.length)), step = Math.min(W / G.length, 9), w = step * 0.7, top = steps(most, 4), high = Math.max(most, top[top.length - 1]), every = Math.ceil(G.length / 11);
     for (const v of top) { const y = Y0 + (v / high) * H; S.line([X0 - 0.5, y], [X0 + G.length * step, y], v ? 0.08 : 0.24); S.tick(v.toLocaleString(), [X0 - 1.2, y, 0], 'right'); }

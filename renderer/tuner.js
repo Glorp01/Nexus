@@ -1,16 +1,16 @@
 // "Adjust this view": what the map shows, how it groups and colours it, how it is drawn, and saved setups.
 // It only talks to the map through setOpts, setTune and setFilter.
-import { AI_RGB, DIMS, INKS, MEASURES, css } from './dims.js';
+import { DIMS, INKS, MEASURES, PALETTES, css, inks } from './dims.js';
 
 const DAY = 864e5;
 const TUNE = { grain: 1, density: 1, glow: 1, links: 1, near: 0, speed: 1, turn: 'gentle' };
 const SORTS = [['', 'Usual'], ['size', 'Biggest'], ['name', 'A to Z']];
-const SORTABLE = new Set(['clusters', 'sphere', 'shells', 'wheel', 'ribbons', 'grid', 'tree', 'timeline', 'columns', 'matrix']);
-const RANGES = [['', 'All'], ['30', '30 days'], ['182', '6 months'], ['365', 'Year']];
+const SORTABLE = new Set(['orbits', 'chord', 'branches', 'field', 'spikes', 'heat', 'sparks', 'returns', 'balance', 'changes', 'clusters', 'sphere', 'shells', 'wheel', 'ribbons', 'grid', 'tree', 'timeline', 'columns', 'matrix']);
+const RANGES = [['', 'All'], ['30', '30 d'], ['182', '6 mo'], ['365', 'Year']];
 const day = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const noon = (s, end) => (s ? +new Date(`${s}T${end ? '23:59:59' : '00:00:00'}`) : null);
 
-export function createTuner({ $, $$, esc, galaxy, state, toast, remember, recallPref, xIcon, form, setMode, setFormLook, onChange, onToggle }) {
+export function createTuner({ $, $$, esc, galaxy, state, toast, remember, recallPref, xIcon, toggleLinks, toggleWords, form, setMode, setFormLook, onChange, onToggle }) {
   const el = $('#tuner');
   const read = (k, or) => { try { return JSON.parse(recallPref(k)) || or; } catch { return or; } };
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -18,6 +18,7 @@ export function createTuner({ $, $$, esc, galaxy, state, toast, remember, recall
   let opts = kept.opts || {}, tune = { ...TUNE, ...kept.tune }, calm = kept.calm ?? null, names = kept.names !== false; // calm: null follows Windows
   let show = {}; // which entries are drawn. Not kept between starts, so nothing seems to be missing.
   let setups = read('nexus.setups', []);
+  let other = 'shapes';
 
   // ------------------------------------------------------------ handing it to the map
   const keep = () => remember('nexus.tuner', JSON.stringify({ opts: { ...opts, open: undefined }, tune, calm, names }));
@@ -41,46 +42,61 @@ export function createTuner({ $, $$, esc, galaxy, state, toast, remember, recall
   const line = (label, control) => `<div class="tu-row"><span>${label}</span>${control}</div>`;
   const dims = Object.entries(DIMS).map(([id, d]) => [id, d.name]), measures = Object.entries(MEASURES).map(([id, m]) => [id, m.name]);
 
+  const panels = new Set();
+  const section = title => `<details class="tu-section" ${panels.has(title) ? 'open' : ''}><summary>${title}</summary>`;
+  const check = (label, attr, on, hint = '') => `<button type="button" ${attr} title="${hint || label}" aria-pressed="${!!on}" class="tu-check"><i></i>${label}</button>`;
   function render() {
+    if (galaxy.scrubbing) galaxy.endScrub();
     if (el.classList.contains('hidden')) return;
-    const b = state.brain, f = form(), look = f?.look, at = el.querySelector('.tu-body')?.scrollTop || 0;
+    const b = state.brain, f = form(), look = f?.look, at = el.parentElement.scrollTop;
     const topics = b.clusters.slice().sort((p, q) => p.name.localeCompare(q.name)), count = new Map();
     for (const n of galaxy.nodes) for (const t of n.item.tags || []) count.set(t, (count.get(t) || 0) + 1);
     const tags = [...count].sort((p, q) => q[1] - p[1]).slice(0, 60), folders = [...new Set([...b.clusters.map((c) => c.folder), ...b.chats.map((c) => c.cwd)].filter(Boolean))].sort();
     const chosen = (show.topics || []).map((id) => topics.find((t) => t.id === id)).filter(Boolean);
-    el.innerHTML = `<div class="tu-head"><b>Adjust this view</b><button class="ghost" data-x title="Close (V)">${xIcon}</button></div><div class="tu-body">
-      ${f ? `<h4>${esc(look.name)}</h4>
+    if (f && f.id !== 'body') other = f.id;
+    const previous = el.querySelectorAll('.tu-section');
+    for (const part of previous) {
+      const title = part.querySelector('summary').textContent;
+      if (part.open) panels.add(title); else panels.delete(title);
+    }
+    el.innerHTML = `<div class="tu-body">
+      ${f ? `<label class="tu-scrub" title="Drag to move entries between layouts. Release to settle on the nearer view."><span>Neural</span><input type="range" min="0" max="100" step="1" data-scrub value="${f.id === 'body' ? 0 : 100}" aria-label="Transition from Neural to ${other}"/><span>${other === 'data' ? 'Data' : 'Shapes'}</span></label>
+        <div class="tu-swatches" aria-label="Colour palette">
+        ${['spectrum', ...Object.keys(PALETTES)].map(p => `<button data-palette="${p}" title="${p}" aria-label="${p} palette" aria-pressed="${(opts.palette || 'spectrum') === p}" style="--swatch:${p === 'spectrum' ? '#ff7068,#ffc95a,#53eeb2,#71a3ff,#e18aff' : PALETTES[p].map(css).join(',')}"></button>`).join('')}
+        </div><div class="tu-flags">${check('Links','data-toggle-links',galaxy.linksOn,'Neural links (L)')}${check('Words','data-toggle-words',galaxy.words.on,'Words on the map (W)')}${f.id === 'body' ? (look.id === 'brain' ? '' : check('Fibres','data-flag="fibres"',opts.fibres !== false)) : check('Counts','data-flag="counts"',opts.counts !== false)}</div>
         ${look.by ? row('Group by', pick('by', dims, opts.by?.[look.id] || look.by)) : ''}
         ${look.also ? row('Against', pick('also', dims, opts.also?.[look.id] || look.also)) : ''}
         ${look.axes ? row('Across', pick('sx', measures, opts.sx || look.axes[0])) + row('Up', pick('sy', measures, opts.sy || look.axes[1])) : ''}
         ${SORTABLE.has(look.id) ? line('Order', seg('sort', SORTS, opts.sort || '')) : ''}
         ${f.id === 'body' ? '' : line('Depth', seg('dim', [[2, '2D'], [3, '3D']], galaxy.plan?.flat ? 2 : 3))}
-        ${line('Colour', seg('colour', INKS, opts.colour || 'topic'))}` : ''}
-      <h4>Show ${filtered() ? '<button class="tu-link" data-all>Show everything</button>' : ''}</h4>
+        ${line('Colour', seg('colour', INKS, opts.colour || 'topic'))}
+        ${look.also ? '<button class="tu-link" data-swap>Swap axes</button>' : ''}` : ''}
+      ${section('Filters')}
+      ${filtered() ? '<button class="tu-link" data-all>Show everything</button>' : ''}
       ${show.only ? `<div class="tu-chips"><button data-only title="Take this away">${esc(show.only.label)} ×</button></div>` : ''}
       ${row('Topics', pick('topic', [['', chosen.length ? 'Add a topic' : 'All topics'], ...topics.filter((t) => !chosen.includes(t)).map((t) => [t.id, t.name])], ''))}
       ${chosen.length ? `<div class="tu-chips">${chosen.map((t) => `<button data-topic="${esc(t.id)}" title="Take this away">${esc(t.name)} ×</button>`).join('')}</div>` : ''}
-      ${row('From', pick('source', [['', 'Every AI'], ['claude', 'Claude'], ['openai', 'ChatGPT'], ['gemini', 'Gemini']], show.source || ''))}
+      ${row('From', pick('source', [['', 'Every AI'], ['claude', 'Claude'], ['openai', 'ChatGPT'], ['gemini', 'Gemini'], ['you', 'You'], ['apps', 'Other apps']], show.source || ''))}
       ${tags.length ? row('Tag', pick('tag', [['', 'Any tag'], ...tags.map(([t, n]) => [t, `${t} (${n})`])], show.tag || '')) : ''}
       ${folders.length ? row('Folder', pick('folder', [['', 'Any folder'], ...folders.map((p) => [p, p.split(/[\\/]/).filter(Boolean).pop()])], show.folder || '')) : ''}
       ${line('Dates', seg('days', RANGES, show.from || show.to ? 'own' : show.days || ''))}
       <div class="tu-dates"><input type="date" class="field" data-date="from" aria-label="From" value="${show.from || ''}" max="${day(Date.now())}"/><i>to</i><input type="date" class="field" data-date="to" aria-label="To" value="${show.to || ''}"/></div>
-      <h4>Drawing</h4>
+      </details>${section('Appearance')}
       ${row('Particle size', range('grain', 0.5, 2, 0.05))}
       ${line('Detail', seg('density', [[0.4, 'Light'], [1, 'Normal'], [2, 'Dense']], tune.density))}
       ${row('Glow', range('glow', 0, 2, 0.05))}
       ${row('Connections', range('links', 0, 2, 0.05), 'How bright the lines between entries are')}
       ${row('Only strong ones', range('near', 0, 0.9, 0.05), 'Hide dotted connections weaker than this')}
-      <h4>Motion</h4>
+      </details>${section('Motion')}
       ${line('Turning', seg('turn', [['off', 'Off'], ['gentle', 'Gentle'], ['full', 'Full']], tune.turn))}
       ${row('Speed', range('speed', 0.25, 2, 0.05))}
       <div class="tu-row"><span>Less motion</span><label class="switch"><input type="checkbox" data-calm ${calm ?? motion.matches ? 'checked' : ''} aria-label="Less motion"/><span></span></label></div>
       <div class="tu-row"><span>Names on the map</span><label class="switch"><input type="checkbox" data-names ${names ? 'checked' : ''} aria-label="Names on the map"/><span></span></label></div>
-      <h4>Saved setups</h4>
+      </details>${section('Saved views')}
       ${setups.map((s, i) => `<div class="tu-saved"><button data-use="${i}">${esc(s.name)}</button><button class="ghost" data-drop="${i}" title="Delete this setup">${xIcon}</button></div>`).join('')}
       <form class="tu-save"><input class="field" maxlength="40" placeholder="Name this setup" aria-label="Name this setup"/><button class="pill">Save</button></form>
-      <button class="tu-link" data-reset>Back to the original settings</button></div>`;
-    el.querySelector('.tu-body').scrollTop = at;
+      <button class="tu-link" data-reset>Restore defaults</button></details></div>`;
+    el.parentElement.scrollTop = at;
   }
 
   // ------------------------------------------------------------ using it
@@ -89,23 +105,45 @@ export function createTuner({ $, $$, esc, galaxy, state, toast, remember, recall
     const b = e.target.closest('button');
     if (!b) return;
     const d = b.dataset, group = b.closest('[data-seg]')?.dataset.seg;
-    if (group === 'colour') setOpts({ colour: d.v });
+    if (d.palette) setOpts({ palette: d.palette });
+    else if (d.flag) setOpts({ [d.flag]: opts[d.flag] === false });
+    else if ('swap' in d) {
+      const { look } = form();
+      setOpts({ ...per('by', opts.also?.[look.id] || look.also), ...per('also', opts.by?.[look.id] || look.by) });
+    }
+    else if (group === 'colour') setOpts({ colour: d.v });
     else if (group === 'sort') setOpts({ sort: d.v || null });
     else if (group === 'dim') { const { open } = opts; setOpts({ ...per('dim', +d.v), open }); galaxy.home(); }
     else if (group === 'days') setShow({ days: +d.v || null, from: null, to: null });
     else if (group === 'density') { setTune({ density: +d.v }); render(); }
     else if (group === 'turn') { setTune({ turn: d.v }); render(); }
-    else if ('x' in d) close();
     else if ('all' in d) { show = {}; setShow({}); }
     else if ('only' in d) setShow({ only: null });
     else if (d.topic) setShow({ topics: show.topics.filter((t) => t !== d.topic) });
     else if (d.use) use(setups[+d.use]);
     else if (d.drop) { const [gone] = setups.splice(+d.drop, 1); remember('nexus.setups', JSON.stringify(setups)); render(); toast(`Deleted "${gone.name}".`, { action: { label: 'Undo', run: () => { setups.splice(+d.drop, 0, gone); remember('nexus.setups', JSON.stringify(setups)); render(); } } }); }
-    else if ('reset' in d) { opts = {}; tune = { ...TUNE }; calm = null; names = true; show = {}; galaxy.setOpts({ by: null, also: null, sx: null, sy: null, sort: null, dim: null, colour: null, open: null }); drawn(); keep(); setShow({}); galaxy.home(); }
+    else if ('reset' in d) { opts = {}; tune = { ...TUNE }; calm = null; names = true; show = {}; galaxy.setOpts({ by: null, also: null, sx: null, sy: null, sort: null, dim: null, colour: null, palette: null, counts: true, fibres: true, open: null }); drawn(); keep(); setShow({}); galaxy.home(); }
   });
-  el.addEventListener('input', (e) => { const r = e.target.dataset.range; if (r) setTune({ [r]: +e.target.value }); });
+  el.addEventListener('input', e => {
+    if (e.target.hasAttribute('data-scrub')) {
+      const t = Number(e.target.value) / 100;
+      galaxy.scrub(state.mode === 'body' ? other : 'body', state.mode === 'body' ? 1 - t : t);
+    }
+    const r = e.target.dataset.range;
+    if (r) setTune({ [r]: +e.target.value });
+  });
+  el.addEventListener('pointercancel', e => {
+    if (e.target.hasAttribute('data-scrub')) { galaxy.endScrub(); render(); }
+  });
   el.addEventListener('change', (e) => {
     const { pick: p, date } = e.target.dataset, v = e.target.value;
+    if (e.target.hasAttribute('data-scrub')) {
+      const destination = Number(v) < 50 ? 'body' : other;
+      galaxy.endScrub();
+      if (destination !== state.mode) setMode(destination);
+      else e.target.value = destination === 'body' ? '0' : '100';
+      return;
+    }
     if (p === 'by' || p === 'also') setOpts(per(p, v));
     else if (p === 'sx' || p === 'sy') setOpts({ [p]: v });
     else if (p === 'topic') { if (v) setShow({ topics: [...(show.topics || []), v] }); }
@@ -118,7 +156,7 @@ export function createTuner({ $, $$, esc, galaxy, state, toast, remember, recall
     e.preventDefault();
     const name = e.target.querySelector('input').value.trim();
     if (!name) return;
-    const f = form(), one = { name, mode: state.mode, look: f?.look.id, opts, tune, calm, names, show, kinds: state.kindMask };
+    const f = form(), one = { name, mode: state.mode, look: f?.look.id, opts, tune, calm, names, show, kinds: state.kindMask, links: galaxy.linksOn, words: galaxy.words.on };
     const i = setups.findIndex((s) => s.name.toLowerCase() === name.toLowerCase());
     if (i < 0) setups.push(one); else setups[i] = one;
     remember('nexus.setups', JSON.stringify(setups));
@@ -127,14 +165,16 @@ export function createTuner({ $, $$, esc, galaxy, state, toast, remember, recall
   });
   function use(s) {
     opts = { ...s.opts }; tune = { ...TUNE, ...s.tune }; calm = s.calm ?? null; names = s.names !== false; show = { ...s.show };
-    galaxy.setOpts({ by: null, also: null, sx: null, sy: null, sort: null, dim: null, colour: null, open: null, ...opts });
+    galaxy.setOpts({ by: null, also: null, sx: null, sy: null, sort: null, dim: null, colour: null, palette: null, counts: true, fibres: true, open: null, ...opts });
     drawn(); keep(); sift();
+    if (s.links != null) toggleLinks(s.links);
+    if (s.words != null) toggleWords(s.words);
     setMode(s.mode);
     if (s.look) setFormLook(s.look);
     onChange(s.kinds); render();
   }
   function open() { el.classList.remove('hidden'); render(); onToggle(true); }
-  function close() { if (el.classList.contains('hidden')) return; el.classList.add('hidden'); onToggle(false); }
+  function close() { if (galaxy.scrubbing) galaxy.endScrub(); if (el.classList.contains('hidden')) return; el.classList.add('hidden'); onToggle(false); }
 
   motion.addEventListener('change', drawn);
   galaxy.setOpts(opts);
@@ -145,9 +185,15 @@ export function createTuner({ $, $$, esc, galaxy, state, toast, remember, recall
     /** Draw only these entries, until taken away again. */
     only: (ids, label) => setShow({ only: { ids, label } }),
     clear: () => { show = {}; setShow({}); },
+    dates: (start, end) => setShow({ days: null, from: start == null ? null : day(start), to: end == null ? null : day(end) }),
     /** Entries came, went or moved: read the filter again. */
     fresh: () => { const has = new Set(state.brain.clusters.map((c) => c.id)), left = show.topics?.filter((t) => has.has(t)); if (left && left.length < show.topics.length) { show.topics = left; sift(); } else if (show.folder) sift(); render(); },
     /** What the colours mean, where they aren't topics or kinds. */
-    key: () => (opts.colour === 'source' ? [['claude', 'Claude'], ['openai', 'ChatGPT'], ['gemini', 'Gemini'], ['other', 'You and others']].map(([k, t]) => `<i style="background:${css(AI_RGB[k])}"></i>${t}`).join('') : opts.colour === 'age' ? 'Oldest <i class="ramp"></i> Newest' : ''),
+    key: () => {
+      const ink = inks({ opts, domain: { t0: 0, t1: 1 } });
+      if (opts.colour === 'source') return [['claude', 'Claude'], ['openai', 'ChatGPT'], ['gemini', 'Gemini'], ['other', 'Other']].map(([source, t]) => `<i style="background:${css(ink({ source }))}"></i>${t}`).join('');
+      if (opts.colour === 'age') return `Oldest <i class="ramp" style="background:linear-gradient(90deg,${[0, 0.5, 1].map(t => css(ink({ t }))).join(',')})"></i> Newest`;
+      return '';
+    },
   };
 }
