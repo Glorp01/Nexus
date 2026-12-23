@@ -156,3 +156,52 @@ test('Neural keeps a continuous cord and paired branches from one entry to a lar
     assert.ok(Math.min(left, right, brainLeft, brainRight) > 15);
   }
 });
+
+test('Neural faces forward and every spinal level has connected left and right roots', async () => {
+  const { makeForms } = await import('../renderer/forms.js');
+  const ctx = { ...brain(401, 9), opts: {} };
+  const p = makeForms().brain.plan('neural', ctx);
+  assert.deepStrictEqual(p.cam, { theta: Math.PI / 2, phi: Math.PI / 2, target: [0, 0, 0] });
+  assert.strictEqual(p.turn, 0);
+  assert.strictEqual(p.body, null);
+  const roots = new Map();
+  for (const { a, b, group } of p.lines) {
+    if (group < 0 || a[0] !== 0 || a[1] > 15 || !b[0]) continue;
+    const sides = roots.get(a[1]) || new Set();
+    sides.add(Math.sign(b[0]));
+    roots.set(a[1], sides);
+  }
+  assert.strictEqual(roots.size, 24);
+  for (const sides of roots.values()) assert.deepStrictEqual(sides, new Set([-1, 1]));
+  const cord = p.lines.filter(({ group, a, b }) => group < 0 && a[0] === 0 && b[0] === 0);
+  assert.ok(cord.some(({ a }) => a[1] >= 27) && cord.some(({ b }) => b[1] <= -38));
+  assert.ok(Math.max(...cord.map(l => l.a[2])) - Math.min(...cord.map(l => l.a[2])) > 5, 'the spine bends in profile');
+  const pts = p.lines.map(l => l.b);
+  const crown = pts.filter(v => v[1] > 27);
+  const width = Math.max(...crown.map(v => v[0])) - Math.min(...crown.map(v => v[0]));
+  const ratio = width / (Math.max(...pts.map(v => v[1])) - Math.min(...pts.map(v => v[1])));
+  assert.ok(ratio > 0.17 && ratio < 0.215, 'compact head');
+  for (const side of [-1, 1]) {
+    assert.ok(pts.some(([x, y]) => side * x > 20 && y < -15), 'outer arm');
+    assert.ok(pts.some(([x, y, z]) => side * x > 6 && y < 0 && z > 8), 'ribs wrap forwards');
+  }
+});
+
+test('Flow follows fixed fibres in both orientations and respects the Fibres switch', async () => {
+  const { makeForms } = await import('../renderer/forms.js');
+  const layout = makeForms().brain, ctx = { ...brain(43), opts: {} };
+  const p = layout.plan('neural', ctx), side = layout.plan('drift', ctx);
+  assert.ok(p.decor.length > 0);
+  assert.strictEqual(layout.plan('neural', { ...ctx, opts: { fibres: false } }).decor.length, 0);
+  for (const [i, spark] of p.decor.entries()) {
+    const start = spark.pos.clone(), v = start.clone(), w = start.clone();
+    const glow = spark.move(2.375, v);
+    assert.ok(glow >= 0 && glow <= 1 && start.distanceTo(v) > 0);
+    assert.deepStrictEqual(spark.pos, start, 'sampling does not move the origin');
+    side.decor[i].move(2.375, w);
+    assert.ok(Math.abs(v.y + w.x) + Math.abs(v.x - w.y) + Math.abs(v.z - w.z) < 1e-8);
+    assert.ok(p.lines.some(l => l.group === spark.group &&
+      Math.abs(v.distanceTo(start.clone().fromArray(l.a)) + v.distanceTo(start.clone().fromArray(l.b))
+        - start.clone().fromArray(l.a).distanceTo(start.clone().fromArray(l.b))) < 1e-7), 'each light stays on its fibre');
+  }
+});

@@ -2342,6 +2342,7 @@ function setMode(mode, { save = true, initial = false } = {}) {
   document.body.dataset.mode = mode;
   document.body.classList.toggle('planned', FORM_MODES.some((f) => f.id === mode));
   galaxy.setMode(mode, initial);
+  syncMapStyle();
   if (save) remember('nexus.mode', mode);
   $$('#modes button').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
   $('#sb-mode').textContent = MODES.find((m) => m.id === mode)?.label || '';
@@ -2715,7 +2716,7 @@ const tuner = createTuner({
   form: () => { const f = FORM_MODES.find((x) => x.id === state.mode); return f && { id: f.id, look: formLook(f), item: activeItem(f, galaxy.looks[f.id]) }; },
   onChange: (kinds) => {
     if (kinds != null && kinds !== state.kindMask) { state.kindMask = kinds; galaxy.setKindMask(kinds); $$('#legend button').forEach((b) => b.classList.toggle('off', !((kinds >> Number(b.dataset.k)) & 1))); }
-    document.body.dataset.ink = galaxy.opts.colour || 'topic';
+    document.body.dataset.ink = galaxy.inkMode;
     $('#legend .ink-key').innerHTML = tuner.key();
     renderLegendCounts();
     renderCaption(false);
@@ -2789,6 +2790,7 @@ const brainLook = () => BRAIN_LOOKS.find((l) => l.id === galaxy.brainLook) || BR
 const brainButtons = () => BRAIN_LOOKS.map((l) => `<button data-brain="${l.id}" class="${l.id === galaxy.brainLook ? 'on' : ''}">${l.name}</button>`).join('');
 function setBrainLook(id) {
   galaxy.setBrainLook(id);
+  syncMapStyle();
   remember('nexus.brain', galaxy.brainLook);
   remember('nexus.looks', JSON.stringify(galaxy.looks));
   document.body.dataset.brain = galaxy.brainLook;
@@ -2800,6 +2802,7 @@ const formLook = (form) => form.looks.find((l) => l.id === galaxy.looks[form.id]
 function setFormLook(id, mode = state.mode) {
   galaxy.setLookOf(mode, id);
   if (mode !== state.mode) setMode(mode);
+  else syncMapStyle();
   if (mode === 'brain') {
     document.body.dataset.brain = galaxy.brainLook;
     remember('nexus.brain', galaxy.brainLook);
@@ -2841,10 +2844,19 @@ function toggleLinks(force) {
   if (typeof force !== 'boolean') toast(!on ? 'Neural links are hidden' : ['strata', 'loop'].includes(galaxy.mode) ? 'Neural links are on. In this view they show when you point at a dot.' : 'Neural links are showing');
 }
 
+// Keep words independent of labels and of the other views' preferences.
+function syncMapStyle() {
+  const words = galaxy.spinal ? recallPref('nexus.spinalWords') : null;
+  const on = (words ?? recallPref('nexus.words')) !== '0';
+  galaxy.setWords(on);
+  $('[data-act="words"]')?.classList.toggle('on', on);
+  document.body.dataset.ink = galaxy.inkMode;
+  $('#legend .ink-key').innerHTML = tuner.key();
+}
 function toggleWords(force) {
   const on = typeof force === 'boolean' ? force : !galaxy.words.on;
   galaxy.setWords(on);
-  remember('nexus.words', on ? '1' : '0');
+  remember(galaxy.spinal ? 'nexus.spinalWords' : 'nexus.words', on ? '1' : '0');
   $('[data-act="words"]')?.classList.toggle('on', on);
   tuner.render();
   if (typeof force !== 'boolean') toast(on ? 'Words will surface on the map now and then' : 'Words on the map are off');
@@ -2970,7 +2982,6 @@ async function boot() {
   renderModelChips();
   updateSendBtn();
   renderLegendCounts();
-  toggleWords(recallPref('nexus.words') !== '0');
   toggleLinks(recallPref('nexus.links') !== '0');
   setDotSize(recallPref('nexus.dots') || 's', { save: false });
   // topic names on the map keep clear of the view's title and switches
@@ -2981,8 +2992,6 @@ async function boot() {
   }).observe($('#mode-caption'));
   document.body.dataset.look = galaxy.look;
   document.body.dataset.brain = galaxy.brainLook;
-  document.body.dataset.ink = galaxy.opts.colour || 'topic';
-  $('#legend .ink-key').innerHTML = tuner.key();
   // in a small window the panels would sit on top of the map, so they start closed there
   const narrowAssist = () => window.innerWidth <= 1240;
   const narrowPages = () => window.innerWidth <= 1000;

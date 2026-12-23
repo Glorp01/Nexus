@@ -111,6 +111,10 @@ body[data-mode="brain"] #labels .cl-label .c { color: #a1a8b5; }
 body[data-mode="brain"] #labels .cl-label { text-shadow: 0 0 5px #000, 0 1px 3px #000; }
 #labels .ml .s { color: #aeb6c1; }
 #labels .word span { border-radius: 2px; padding: 3px 6px; font-size: 10.5px; background: #04060ad9; }
+#labels .word.caption { max-width: 176px; color: #c0c6d3; }
+#labels .word.caption i { width: 34px; opacity: .64; }
+#labels .word.caption span { font-size: 10px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; padding: 2px 5px; border-color: transparent; background: #030409c7; }
+#labels .word.caption:hover span { color: white; border-color: #687386; }
 #labels .ml.peak { background: #0204089e; border-radius: 2px; }
 #labels .ml.peak .t { color: #c4ccd6; }
 #labels .ml.peak:hover { background: #364355; }

@@ -8,7 +8,7 @@ gets the memories that matter from all the others, so you never have to explain 
 
 Everything stays on your own computer. There is no Nexus account and no Nexus server.
 
-![Brain with Neural selected shows a translucent brain above a branching particle spine](screenshots/neural.png)
+![Neural shows an upright multicolour particle brain and a spine with paired branches](screenshots/neural.png)
 
 ## Download
 
@@ -42,9 +42,13 @@ Everything stays on your own computer. There is no Nexus account and no Nexus se
   the window. Your old chats land on the map straight away, and Nexus distills them into memories.
 - **See your brain.** The same entries fly between several views: a linked graph, a galaxy of
   topics, a 3D brain, timelines and more. Search everything with `Ctrl+K`.
-- **Follow a topic through time.** Choose *Brain → Neural*. Recent entries gather inside the
-  brain, and older entries follow the central cord and paired branches. Switch off *Glass* for
-  particles alone. *Fibres* controls the guide paths. Select a bright point to open its entry.
+- **Follow a topic through time.** In *Brain → Neural*, recent entries gather in the brain.
+  Older entries follow the cord and paired branches. *Flow* colours the strands from crown
+  to spine. Choose *Topic* to trace a subject, or select a point to open its entry.
+- **Explore Neural.** Drag sideways for a profile view. *Motion → Camera → Level* returns to
+  the front. Choose *Free* to tilt or *Spin* to turn automatically. The default palette is
+  Spectrum. Try Pearl for pale gold and violet. Toggle *Words* to see short titles, *Glass*
+  for the outer surface and *Fibres* for the paths and travelling lights.
 - **Move between views.** Drag the slider to watch the same entries move between Brain and your
   last shape or chart. *Shapes → Timeline* brings together the earlier Threads and Timeline views.
   Use *Style* in Spheres, Wheel, Bars or Heatmap to switch layouts. In Wheel, choose *Bands* for

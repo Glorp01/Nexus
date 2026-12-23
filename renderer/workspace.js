@@ -144,7 +144,7 @@ export function createWorkspace({ $, $$, esc, galaxy, state, tuner, openPart, ex
     const ink = inks({ opts: galaxy.opts, domain: galaxy.domain, rgb: vividRGB, kind: n => KIND_RGB[n.kindIdx] });
     const colours = new Map(stats.rows.map(g => [g.group, css(state.mode === 'brain' || state.mode === 'data' || state.mode === 'shapes' ? ink(galaxy.nodeMap.get(g.ids[0])) : vividRGB(g.group))]));
     const colour = g => colours.get(g);
-    const byTopic = document.body.classList.contains('planned') && (!galaxy.opts.colour || galaxy.opts.colour === 'topic');
+    const byTopic = document.body.classList.contains('planned') && galaxy.inkMode === 'topic';
     if (state.mode === 'brain') {
       for (const g of stats.rows) {
         const el = galaxy.labelEls.get(galaxy.clusterInfo[g.group].id);
@@ -168,7 +168,7 @@ export function createWorkspace({ $, $$, esc, galaxy, state, tuner, openPart, ex
     for (const k of $$('#legend [data-k]')) {
       const n = Number(k.dataset.k);
       const dot = $('i', k);
-      if (document.body.classList.contains('planned') && galaxy.opts.colour === 'kind') dot.style.background = css(ink({ kindIdx: n }));
+      if (document.body.classList.contains('planned') && galaxy.inkMode === 'kind') dot.style.background = css(ink({ kindIdx: n }));
       else dot.style.background = css(KIND_RGB[n]);
     }
   }

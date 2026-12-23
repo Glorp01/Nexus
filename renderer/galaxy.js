@@ -1021,6 +1021,9 @@ export class Galaxy {
   /** The family of looks behind the current view, if it is laid out by a plan. */
   get fam() { return this.families[this.mode] || null; }
   get brainLook() { return this.looks.brain; }
+  get spinal() { return !!this.forms && this.mode === 'brain' && (this.brainLook === 'neural' || this.brainLook === 'drift'); }
+  get inkMode() { return this.spinal && this.opts.flow !== false ? 'flow' : this.opts.colour || 'topic'; }
+  get levelCamera() { return this.spinal && (this.tune.camera || 'level') === 'level'; }
 
   // ---------------------------------------------------------- scene pieces
   _buildHole() {
@@ -1646,7 +1649,10 @@ export class Galaxy {
   setTune(t) {
     const old = this.tune;
     this.tune = { ...old, ...t };
-    if (this.forms && this.tune.density !== old.density && this.starGeo) { this._rebuildGrains(); this._snap(this.grainGeo, this._layoutGrains(this.mode)); }
+    if (this.forms && this.tune.density !== old.density && this.starGeo) {
+      this._rebuildGrains(); this._snap(this.grainGeo, this._layoutGrains(this.mode));
+      if (this.spinal && !this.pendingSwap) this._rebuildExtras();
+    }
     if (this.tune.near !== old.near && !this.pendingSwap && this.starGeo) this._buildLinks();
   }
   // While the user drags, the shader reads a second set of seats. Only upload
@@ -2654,7 +2660,27 @@ export class Galaxy {
     // decor points (sources, loop nodes, seeds)
     this.runnerIdx = null;
     this.decorItems = this._decorItems(mode);
-    const g = pointsGeometry(this.decorItems.length);
+    // A narrow filter may have only a few dozen grains left. Fill in
+    // the silhouette by sampling only the entries still on the map.
+    const visible = this.spinal ? this.plan?.seat.size : 0;
+    const extra = visible ? Math.max(0, Math.round(21000 * this.tune.density) - visible * this.grainPer) : 0;
+    const g = pointsGeometry(this.decorItems.length + extra);
+    if (extra) {
+      const a = g.attributes, r = rng(12737), out = {};
+      const nodes = this.nodes.filter(n => this.plan.seat.has(n.id));
+      const per = Math.ceil(extra / nodes.length);
+      for (let j = 0; j < extra; j++) {
+        const i = this.decorItems.length + j, n = nodes[j % nodes.length];
+        this.plan.grain(n, Math.floor(j / nodes.length) + this.grainPer, per + this.grainPer, r, out);
+        a.position.setXYZ(i, out.x, out.y, out.z);
+        a.aFrom.setXYZ(i, out.x, out.y, out.z);
+        a.aColor.setXYZ(i, out.r, out.g, out.b);
+        a.aSize.setX(i, 0.09 + 0.07 * r() ** 2);
+        a.aSeed.setX(i, r());
+        a.aGroup.setX(i, n.group);
+        a.aT.setX(i, n.u);
+      }
+    }
     this.decorItems.forEach((it, i) => {
       g.attributes.position.array.set(v3(it.pos), i * 3);
       g.attributes.aFrom.array.set(v3(it.pos), i * 3);
@@ -2662,6 +2688,7 @@ export class Galaxy {
       g.attributes.aColFrom.array.set(it.col, i * 3);
       g.attributes.aSize.array[i] = it.size;
       g.attributes.aSeed.array[i] = (i * 0.37) % 1;
+      if (it.group != null) g.attributes.aGroup.array[i] = it.group;
       if (it.runner) this.runnerIdx = i;
     });
     this.decor.geometry.dispose();
@@ -3228,7 +3255,7 @@ export class Galaxy {
             this.goal.phi = THREE.MathUtils.clamp(down.phi - dy * 0.003, cfg.cam.phi - 0.35, cfg.cam.phi + 0.3);
           } else {
             this.goal.theta = down.theta + dx * 0.005;
-            this.goal.phi = THREE.MathUtils.clamp(down.phi - dy * 0.004, 0.25, Math.PI - 0.25);
+            this.goal.phi = this.levelCamera ? cfg.cam.phi : THREE.MathUtils.clamp(down.phi - dy * 0.004, 0.25, Math.PI - 0.25);
           }
           this.lastInteract = this.time;
           el.classList.add('dragging');
@@ -3249,7 +3276,7 @@ export class Galaxy {
         if (down.flat) slide(down.vx * 150, down.vy * 150);
         else {
           this.goal.theta += down.vx * 150 * 0.005;
-          this.goal.phi = THREE.MathUtils.clamp(this.goal.phi - down.vy * 150 * 0.004, 0.25, Math.PI - 0.25);
+          if (!this.levelCamera) this.goal.phi = THREE.MathUtils.clamp(this.goal.phi - down.vy * 150 * 0.004, 0.25, Math.PI - 0.25);
         }
       }
       const name = this.tall && down && !down.moved && named(e.clientX, e.clientY);
@@ -3442,7 +3469,7 @@ export class Galaxy {
     }
 
     // camera easing + idle motion
-    const turn = this.tune.calm ? 'off' : this.tune.turn;
+    const turn = this.tune.calm ? 'off' : this.spinal ? (this.tune.camera === 'spin' ? 'full' : 'off') : this.tune.turn;
     const idle = !this.paused && turn !== 'off' && this.time - this.lastInteract > 4;
     const spin = turn === 'full' && !cfg.limited ? 0.16 : cfg.spin;
     if (idle && spin) this.goal.theta += dt * spin * this.tune.speed;
@@ -3540,7 +3567,7 @@ export class Galaxy {
     }
     star(this.dustMat, { uMorph: this.morph, uAlpha: this.fam ? 0 : this.mix.dust, uLitFloor: 0.35, uSizeMul: this.neural && this.look === 'graph' ? 0.45 : 1 });
     star(this.cometHeads.material, { uAlpha: this.mix.comets, uLitFloor: 0.4 });
-    star(this.decorMat, { uAlpha: this.fade, uSizeMul: this.mode === 'web' ? 0.25 + 0.75 * this._dotMul : 1, uLitFloor: 0.55 });
+    star(this.decorMat, { uAlpha: this.fade, uFocus: this.spinal ? this.focusGroup : -1, uReveal: this.spinal ? this.reveal : 1.1, uSizeMul: this.mode === 'web' ? 0.25 + 0.75 * this._dotMul : 1, uLitFloor: 0.55 });
     star(this.hubMat, { uAlpha: Math.min(1, this.tractDraw * 2.5), uLit: 0, uSizeMul: 1 });
     this.tractMat.uniforms.uReveal.value = this.tractDraw;
     this.tractMat.uniforms.uGain.value = scale;
@@ -3554,6 +3581,20 @@ export class Galaxy {
       m.uniforms.uReveal.value = this.reveal;
       m.uniforms.uGain.value = scale;
       m.uniforms.uLit.value = m === this.sweepMat ? 0 : m === this.guideMat ? this.lit * 0.45 : this.lit; // guides only dim a little, so the layout stays readable
+    }
+    // Only the few signal points move. Neither the fibres nor the entry
+    // positions are rebuilt on an animation frame.
+    if (this.decorItems?.[0]?.move) {
+      const { position, aColor } = this.decor.geometry.attributes;
+      const time = this.tune.calm ? 0 : this.time;
+      this.decorItems.forEach((it, i) => {
+        const k = it.move(time, it.pos);
+        position.setXYZ(i, it.pos.x, it.pos.y, it.pos.z);
+        aColor.setXYZ(i, it.col[0] * k, it.col[1] * k, it.col[2] * k);
+      });
+      position.addUpdateRange(0, this.decorItems.length * 3);
+      aColor.addUpdateRange(0, this.decorItems.length * 3);
+      position.needsUpdate = aColor.needsUpdate = true;
     }
     if (this.extrasMode === 'loop' && this.runnerIdx != null && this.decor.geometry.attributes.position.count > this.runnerIdx) {
       const a = Math.PI / 2 - this.time * 1.1;
@@ -3718,28 +3759,36 @@ export class Galaxy {
 
   _spawnWord() {
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
-    const pool = this.nodes.filter((n) => (n.kind === 'memory' || n.kind === 'note')
+    const captions = this.spinal && !this.tall && w > 620;
+    const pool = this.nodes.filter((n) => (n.kind === 'memory' || n.kind === 'note' || captions && n.kind === 'chat')
       && !n.off && (!this.litIds || this.litIds.has(n.id)) && ((this.kindMask >> n.kindIdx) & 1));
     if (!pool.length) return;
     const center = this._project(new THREE.Vector3());
     const left = Math.max(10, this.insetGoal) + w * 0.04;
     const right = w * 0.96 + Math.min(0, this.insetGoal);
-    const taken = this.words.list.map((x) => this._project(this._live(x.node.pos)));
+    const taken = this.words.list.map((x) => ({ ...this._project(this._live(x.node.pos)), flip: x.flip }));
     for (let tries = 0; tries < 16; tries++) {
       const n = pool[Math.floor(Math.random() * pool.length)];
       if (this.words.list.some((x) => x.node === n)) continue;
-      const text = n.kind === 'note' ? (n.item.title || '') : (n.item.text || '');
-      if (text.length < 16) continue;
+      const text = n.kind === 'memory' ? (n.item.text || '') : (n.item.title || '');
+      if (text.length < (captions ? 3 : 16)) continue;
       const p = this._project(this._live(n.pos));
-      if (this._behind(n) || p.behind || p.x < left || p.x > right || p.y < (this.tall ? this.frame.top + 30 : h * 0.16) || p.y > (this.tall ? h - this.frame.bottom - 30 : h * 0.8)) continue;
+      if (this._behind(n) || p.behind || p.x < left || p.x > right || p.y < (this.tall || captions ? this.frame.top + 24 : h * 0.16) || p.y > (this.tall ? h - this.frame.bottom - 30 : h * 0.8)) continue;
       if (this.extrasMode === 'galaxy' && this.look === 'space' && Math.hypot(p.x - center.x, p.y - center.y) < 150) continue;
-      if (taken.some(q => this.mode === 'brain' && this.forms ? Math.abs(q.y - p.y) < 34 && Math.abs(q.x - p.x) < 250 : Math.hypot(q.x - p.x, q.y - p.y) < 220)) continue;
-      const el = document.createElement('button');
-      el.className = 'word';
       const flip = this.mode === 'brain' && this.forms && w > 620 ? p.x < (left + right) / 2 : p.x > (left + right) / 2;
+      if (captions) {
+        // Short titles sit outside the outline. Keep a separate row on each
+        // side and favour the head and the top of the cord.
+        if (tries < 9 && n.pos.y < 8 && this.brainLook === 'neural') continue;
+        if (flip ? p.x < left + 177 : p.x > right - 177) continue;
+        if (taken.some(q => q.flip === flip && Math.abs(q.y - p.y) < 21)) continue;
+      } else if (taken.some(q => this.mode === 'brain' && this.forms ? Math.abs(q.y - p.y) < 34 && Math.abs(q.x - p.x) < 250 : Math.hypot(q.x - p.x, q.y - p.y) < 220)) continue;
+      const el = document.createElement('button');
+      el.className = captions ? 'word caption' : 'word';
       el.classList.toggle('flip', flip);
       el.innerHTML = '<i></i><span></span>';
-      const limit = this.mode === 'brain' && this.forms ? 42 : 78;
+      const limit = captions ? 27 : this.mode === 'brain' && this.forms ? 42 : 78;
+      if (captions) el.title = text.slice(0, 160);
       el.querySelector('span').textContent = text.length > limit ? `${text.slice(0, limit - 1).trimEnd()}…` : text;
       el.addEventListener('click', (e) => { e.stopPropagation(); this.cb.onSelect?.(n); });
       this.labelsEl.appendChild(el);
@@ -3754,9 +3803,10 @@ export class Galaxy {
     const now = performance.now();
     const calm = W.on && !this.tune.calm && !this.paused && (['galaxy', 'brain', 'rings', 'web'].includes(this.extrasMode) || (this.fam && !this.plan?.flat)) && this.morph >= 1 && this.fade > 0.9
       && !this.replaying && this.time - this.lastInteract > 2.5 && this.hoverIdx < 0 && !document.hidden;
-    if (calm && now > W.next && W.list.length < (this.tall ? 1 : this.mode === 'brain' && this.forms ? 6 : 2)) {
+    const captions = this.spinal && !this.tall && this.canvas.clientWidth > 620;
+    if (calm && now > W.next && W.list.length < (this.tall ? 1 : captions ? 13 : this.mode === 'brain' && this.forms ? 6 : 2)) {
       this._spawnWord();
-      W.next = now + (this.mode === 'brain' && this.forms ? 1150 + Math.random() * 750 : 4800 + Math.random() * 3200);
+      W.next = now + (captions ? 430 + Math.random() * 230 : this.mode === 'brain' && this.forms ? 1150 + Math.random() * 750 : 4800 + Math.random() * 3200);
     }
     W.list = W.list.filter((x) => {
       let age = (now - x.born) / 1000;

@@ -24,7 +24,7 @@
 .tu-save { display: flex; gap: 6px; margin: 4px 0 12px; }
 .tu-save .field { flex: 1; min-width: 0; height: 28px; border-radius: 7px; font-size: 11.5px; }
 #tuner button:focus-visible, #tuner .field:focus-visible, #tuner input:focus-visible { outline: 1.5px solid rgba(255, 255, 255, 0.55); outline-offset: 1px; }
-body.names-off #labels, .blind #labels, .blind #controls, .blind #legend { display: none; }
+body.names-off #labels .cl-label, .blind #labels, .blind #controls, .blind #legend { display: none; }
 .no-3d { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); width: min(420px, 80%); margin: 0; text-align: center; font-size: 13px; line-height: 1.6; color: #a6a6ae; }
 [data-cap="all"] { pointer-events: auto; white-space: nowrap; }
 #mode-caption .acts { flex-wrap: wrap; }
