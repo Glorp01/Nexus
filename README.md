@@ -8,7 +8,7 @@ gets the memories that matter from all the others, so you never have to explain 
 
 Everything stays on your own computer. There is no Nexus account and no Nexus server.
 
-![Neural Current groups recent entries in a particle brain and traces older entries along coloured topic strands](screenshots/neural.png)
+![Brain with Neural selected shows a translucent brain above a branching particle spine](screenshots/neural.png)
 
 ## Download
 
@@ -42,11 +42,13 @@ Everything stays on your own computer. There is no Nexus account and no Nexus se
   the window. Your old chats land on the map straight away, and Nexus distills them into memories.
 - **See your brain.** The same entries fly between several views: a linked graph, a galaxy of
   topics, a 3D brain, timelines and more. Search everything with `Ctrl+K`.
-- **Follow a topic through time.** *Neural* opens in Current. Recent entries form a particle brain
-  and older entries trail into coloured strands. Choose Cascade, Bloom, Spine, Drift or Cortex for
-  a different perspective. Select a particle to open the entry behind it.
-- **Move between views.** Choose from 14 layouts in *Shapes* and 20 charts in *Data*. Drag the
-  slider to watch the same entries move between Neural and your last shape or chart.
+- **Follow a topic through time.** Choose *Brain → Neural*. Recent entries gather inside the
+  brain, and older entries follow the central cord and paired branches. Switch off *Glass* for
+  particles alone. *Fibres* controls the guide paths. Select a bright point to open its entry.
+- **Move between views.** Drag the slider to watch the same entries move between Brain and your
+  last shape or chart. *Shapes → Timeline* brings together the earlier Threads and Timeline views.
+  Use *Style* in Spheres, Wheel, Bars or Heatmap to switch layouts. In Wheel, choose *Bands* for
+  two levels of grouping or *Chords* to see links between groups.
 - **Focus the map.** Drag across the activity strip to select a period. Double-click it to clear
   the dates. Open *Brief* to read decisions, questions, plans, notes and chats in the selection.
 - **Set up your workspace.** Press `V` for filters, grouping, axes, colours, motion and saved views.
@@ -76,6 +78,8 @@ Everything stays on your own computer. There is no Nexus account and no Nexus se
 ![Creating your Nexus account on first launch](screenshots/signup.png)
 
 ![The Brief panel beside Neural in the Ocean palette](screenshots/brief.png)
+
+![Wheel divides the entries into months and draws one band per kind](screenshots/wheel.png)
 
 ![Spheres groups entries into one globe per topic](screenshots/shapes.png)
 

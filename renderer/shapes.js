@@ -11,7 +11,7 @@ export const SHAPE_LOOKS = [
   { id: 'clusters', name: 'Clusters', text: 'One cloud for each group. The bigger the cloud, the more it holds.', by: 'topic' },
   { id: 'sphere', name: 'Sphere', text: 'All of it on the surface of one globe, with a region for each group and links running through the middle.', by: 'topic' },
   { id: 'shells', name: 'Shells', text: 'Layers around a centre, cut open so you can look in. The first group is the innermost.', by: 'month' },
-  { id: 'wheel', name: 'Wheel', text: 'Groups around a circle. The threads across it join entries that are linked, so you can see which groups belong together.', by: 'topic' },
+  { id: 'wheel', name: 'Wheel', text: 'Each arc is a group. Its bands show the subgroups, with linked entries connected across the centre.', by: 'topic', also: 'kind' },
   { id: 'ribbons', name: 'Ribbons', text: 'One ribbon for each group, running through time. It rises where you saved more.', by: 'topic' },
   { id: 'grid', name: 'Grid', text: 'Groups side by side in equal squares per entry, so sizes can be compared.', by: 'topic' },
   { id: 'tree', name: 'Tree', text: 'From the centre out: groups, then what they are made of, then every entry. Click a name to open that branch.', by: 'topic' },
@@ -122,27 +122,61 @@ const DRAW = {
     });
     return { fit: { w: 60, h: 50 }, cam: { theta: Math.PI / 2 - 0.12, phi: 1.36, target: [0, 0, 0] }, turn: 0.3, size: 0.66, grainSize: 1.15, grainTone: 1.6, deep: 24, close: 24, links: { rest: 0.14, idle: 'share', share: 0.05, far: 0.3 }, bend: (a, b, m) => m.multiplyScalar(0.7) };
   },
-  wheel(S, { list }) {
-    const G = groupBy(list, S.ctx.by, S.ctx, { max: 26, sort: S.ctx.opts.sort }), N = list.length, gap = Math.min(0.06, 1.2 / G.length), room = Math.PI * 2 - gap * G.length, R = 20;
-    let a = Math.PI / 2;
-    const ring = [];
+  wheel(S, { list, links, nodes }) {
+    // Encode quantity by sector area. The square root keeps equally populated
+    // bands equal in area, including the narrow ones at the rim.
+    const G = groupBy(list, S.ctx.by, S.ctx, { max: 22, sort: S.ctx.opts.sort });
+    const gap = Math.min(0.049, 0.78 / G.length), room = 2 * Math.PI - gap * G.length;
+    const pt = (a, r) => [Math.cos(a) * r, Math.sin(a) * r, 0];
+    const R = 21.3, core = 5.8, area = R * R - core * core;
+    const angles = new Map();
+    let start = Math.PI / 2;
     for (const g of G) {
-      const wide = (g.list.length / N) * room, rows = Math.max(1, Math.round((N / (room * R)) * 0.42)), cols = Math.ceil(g.list.length / rows), deep = 0.42 * rows;
-      banded(g.list, S.ctx).forEach((n, i) => { const t = a - ((Math.floor(i / rows) + 0.5) / cols) * wide, r = R + (i % rows) * 0.42 + 0.3; S.seat.set(n, V(Math.cos(t) * r, Math.sin(t) * r, 0)); ring.push([n, t, wide / cols, deep]); });
-      S.ring(R - 0.35, 0.3, a, a - wide, [0, 0], Math.max(4, Math.round(wide * 20)));
-      const m = a - wide / 2, x = Math.cos(m), y = Math.sin(m);
-      S.name(g, [x * (R + deep + 1.6), y * (R + deep + 1.6), 0], x > 0.25 ? 'left' : x < -0.25 ? 'right' : 'center');
-      a -= wide + gap;
+      const length = room * g.list.length / list.length, end = start - length, mid = (start + end) * 0.5;
+      const steps = Math.max(4, Math.ceil(length * 31));
+      const parts = groupBy(g.list, S.ctx.also, S.ctx, { max: 10 });
+      let count = 0;
+      for (const part of parts) {
+        const low = Math.sqrt(core * core + area * count / g.list.length);
+        count += part.list.length;
+        const high = Math.sqrt(core * core + area * count / g.list.length);
+        const pad = Math.min((high - low) * 0.21, 0.29);
+        const width = length / part.list.length;
+        banded(part.list, S.ctx).forEach((n, i) => {
+          const a = start - width * (i + 0.5), col = S.ctx.ink(n);
+          const radius = u => Math.sqrt(lerp((low + pad) ** 2, (high - pad) ** 2, u));
+          const p = pt(a, radius(n.seed));
+          angles.set(n, { p, g });
+          S.put(n, ...p, (j, per, r, o) => {
+            const theta = a + width * (r() - 0.5);
+            speck(o, ...pt(theta, radius(r())), col, 0.69 + r() * 0.5);
+          });
+        });
+        S.ring(high, 0.16, start, end, [0, 0], steps);
+      }
+      S.ring(core, 0.21, start, end, [0, 0], steps);
+      S.ring(R + 0.4, 0.28, start, end, [0, 0], steps);
+      for (const a of [start, end]) S.line(pt(a, core), pt(a, R + 0.4), 0.19);
+      S.name(g, pt(mid, R + 1.65), Math.abs(Math.cos(mid)) < 0.27 ? 'center' : Math.cos(mid) > 0 ? 'left' : 'right');
+      start = end - gap;
     }
-    for (const [n, t, w, deep] of ring) {
-      const near = nearOf(S, n).slice(0, 8), c = S.ctx.ink(n), from = V(Math.cos(t) * (R - 0.4), Math.sin(t) * (R - 0.4));
-      const ways = near.map((m) => { const b = S.seat.get(m).clone(); b.setLength(R - 0.4); return [b, from.clone().add(b).multiplyScalar(0.5 * clamp(1 - from.distanceTo(b) / (R * 1.25), 0.06, 0.8))]; });
-      S.cell.set(n, (j, per, r, o) => {
-        if (ways.length && r() < 0.58) { const [b, m] = ways[Math.floor(r() * ways.length)], q = curve(from, m, b, r() * 0.55); speck(o, q.x + bell(r) * 0.07, q.y + bell(r) * 0.07, 0, c, 0.6); return; }
-        const u = t + (r() - 0.5) * w, q = R + r() * (deep + 0.3); speck(o, Math.cos(u) * q, Math.sin(u) * q, 0, c, 0.8);
-      });
+    // A bounded selection of real cross-group links keeps the centre legible.
+    const boundary = S.guides.length;
+    let shown = 0;
+    for (const edge of links) {
+      const a = angles.get(nodes[edge.a]), b = angles.get(nodes[edge.b]);
+      if (!a || !b || a.g === b.g) continue;
+      const col = S.ctx.ink(nodes[edge.a]);
+      let prev = a.p;
+      for (let i = 1; i <= 24; i++) {
+        const t = i / 24, q = a.p.map((v, j) => v * (1 - t) ** 2 + b.p[j] * t ** 2);
+        S.line(prev, q, 0.19, col);
+        prev = q;
+      }
+      if (++shown === 150) break;
     }
-    return { flat: true, fit: { w: 66, h: 53 }, cam: { ...FRONT, target: [0, 0, 0] }, size: 0.5, grainSize: 0.95, grainTone: 1.3, close: 26, links: { rest: 0.3, idle: 'share', share: 0.35, far: 0.3 }, bend: (p, q, m, len) => m.multiplyScalar(clamp(1 - len / (R * 1.25), 0.06, 0.8)) };
+    S.lines = S.guides.splice(boundary);
+    return { flat: true, fit: { w: 70, h: 53 }, cam: { ...FRONT, target: [0, 0, 0] }, size: 0.49, grainSize: 1.11, grainTone: 1.4, close: 25, linkLines: true, links: { rest: 0.28, idle: 'share', share: 0, far: 0.3 }, bend: (p, q, m) => m.multiplyScalar(0.13) };
   },
   ribbons(S, { list }) {
     const G = groupBy(list, S.ctx.by, S.ctx, { max: 10, sort: S.ctx.opts.sort }), { t0, t1 } = spanOf(list), W = 64, K = G.length, waves = G.map((g) => waveOf(g.list, t0, t1)), most = Math.max(...waves.flatMap((w) => [...w])) || 1, X = (t) => -W / 2 + ((t - t0) / (t1 - t0)) * W;

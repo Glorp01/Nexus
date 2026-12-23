@@ -1,5 +1,6 @@
 // "Adjust this view": what the map shows, how it groups and colours it, how it is drawn, and saved setups.
 // It only talks to the map through setOpts, setTune and setFilter.
+import { savedView } from './forms.js';
 import { DIMS, INKS, MEASURES, PALETTES, css, inks } from './dims.js';
 
 const DAY = 864e5;
@@ -53,22 +54,23 @@ export function createTuner({ $, $$, esc, galaxy, state, toast, remember, recall
     for (const n of galaxy.nodes) for (const t of n.item.tags || []) count.set(t, (count.get(t) || 0) + 1);
     const tags = [...count].sort((p, q) => q[1] - p[1]).slice(0, 60), folders = [...new Set([...b.clusters.map((c) => c.folder), ...b.chats.map((c) => c.cwd)].filter(Boolean))].sort();
     const chosen = (show.topics || []).map((id) => topics.find((t) => t.id === id)).filter(Boolean);
-    if (f && f.id !== 'body') other = f.id;
+    if (f && f.id !== 'brain') other = f.id;
     const previous = el.querySelectorAll('.tu-section');
     for (const part of previous) {
       const title = part.querySelector('summary').textContent;
       if (part.open) panels.add(title); else panels.delete(title);
     }
     el.innerHTML = `<div class="tu-body">
-      ${f ? `<label class="tu-scrub" title="Drag to move entries between layouts. Release to settle on the nearer view."><span>Neural</span><input type="range" min="0" max="100" step="1" data-scrub value="${f.id === 'body' ? 0 : 100}" aria-label="Transition from Neural to ${other}"/><span>${other === 'data' ? 'Data' : 'Shapes'}</span></label>
+      ${f ? `<label class="tu-scrub" title="Drag to move entries between layouts. Release to settle on the nearer view."><span>Brain</span><input type="range" min="0" max="100" step="1" data-scrub value="${f.id === 'brain' ? 0 : 100}" aria-label="Transition from Brain to ${other}"/><span>${other === 'data' ? 'Data' : 'Shapes'}</span></label>
         <div class="tu-swatches" aria-label="Colour palette">
         ${['spectrum', ...Object.keys(PALETTES)].map(p => `<button data-palette="${p}" title="${p}" aria-label="${p} palette" aria-pressed="${(opts.palette || 'spectrum') === p}" style="--swatch:${p === 'spectrum' ? '#ff7068,#ffc95a,#53eeb2,#71a3ff,#e18aff' : PALETTES[p].map(css).join(',')}"></button>`).join('')}
-        </div><div class="tu-flags">${check('Links','data-toggle-links',galaxy.linksOn,'Neural links (L)')}${check('Words','data-toggle-words',galaxy.words.on,'Words on the map (W)')}${f.id === 'body' ? (look.id === 'brain' ? '' : check('Fibres','data-flag="fibres"',opts.fibres !== false)) : check('Counts','data-flag="counts"',opts.counts !== false)}</div>
+        </div><div class="tu-flags">${check('Links','data-toggle-links',galaxy.linksOn,'Neural links (L)')}${check('Words','data-toggle-words',galaxy.words.on,'Words on the map (W)')}${f.id === 'brain' ? (look.paths ? check('Fibres','data-flag="fibres"',opts.fibres !== false) : '') + (look.id === 'neural' ? check('Glass','data-flag="glass"',opts.glass !== false,'Translucent brain surface') : '') : check('Counts','data-flag="counts"',opts.counts !== false)}</div>
+        ${f.item.options ? line('Style', seg('style', f.item.options, look.id)) : ''}
         ${look.by ? row('Group by', pick('by', dims, opts.by?.[look.id] || look.by)) : ''}
         ${look.also ? row('Against', pick('also', dims, opts.also?.[look.id] || look.also)) : ''}
         ${look.axes ? row('Across', pick('sx', measures, opts.sx || look.axes[0])) + row('Up', pick('sy', measures, opts.sy || look.axes[1])) : ''}
         ${SORTABLE.has(look.id) ? line('Order', seg('sort', SORTS, opts.sort || '')) : ''}
-        ${f.id === 'body' ? '' : line('Depth', seg('dim', [[2, '2D'], [3, '3D']], galaxy.plan?.flat ? 2 : 3))}
+        ${f.id === 'brain' ? '' : line('Depth', seg('dim', [[2, '2D'], [3, '3D']], galaxy.plan?.flat ? 2 : 3))}
         ${line('Colour', seg('colour', INKS, opts.colour || 'topic'))}
         ${look.also ? '<button class="tu-link" data-swap>Swap axes</button>' : ''}` : ''}
       ${section('Filters')}
@@ -105,7 +107,8 @@ export function createTuner({ $, $$, esc, galaxy, state, toast, remember, recall
     const b = e.target.closest('button');
     if (!b) return;
     const d = b.dataset, group = b.closest('[data-seg]')?.dataset.seg;
-    if (d.palette) setOpts({ palette: d.palette });
+    if (group === 'style') setFormLook(d.v);
+    else if (d.palette) setOpts({ palette: d.palette });
     else if (d.flag) setOpts({ [d.flag]: opts[d.flag] === false });
     else if ('swap' in d) {
       const { look } = form();
@@ -122,12 +125,12 @@ export function createTuner({ $, $$, esc, galaxy, state, toast, remember, recall
     else if (d.topic) setShow({ topics: show.topics.filter((t) => t !== d.topic) });
     else if (d.use) use(setups[+d.use]);
     else if (d.drop) { const [gone] = setups.splice(+d.drop, 1); remember('nexus.setups', JSON.stringify(setups)); render(); toast(`Deleted "${gone.name}".`, { action: { label: 'Undo', run: () => { setups.splice(+d.drop, 0, gone); remember('nexus.setups', JSON.stringify(setups)); render(); } } }); }
-    else if ('reset' in d) { opts = {}; tune = { ...TUNE }; calm = null; names = true; show = {}; galaxy.setOpts({ by: null, also: null, sx: null, sy: null, sort: null, dim: null, colour: null, palette: null, counts: true, fibres: true, open: null }); drawn(); keep(); setShow({}); galaxy.home(); }
+    else if ('reset' in d) { opts = {}; tune = { ...TUNE }; calm = null; names = true; show = {}; galaxy.setOpts({ by: null, also: null, sx: null, sy: null, sort: null, dim: null, colour: null, palette: null, counts: true, fibres: true, glass: true, open: null }); drawn(); keep(); setShow({}); galaxy.home(); }
   });
   el.addEventListener('input', e => {
     if (e.target.hasAttribute('data-scrub')) {
       const t = Number(e.target.value) / 100;
-      galaxy.scrub(state.mode === 'body' ? other : 'body', state.mode === 'body' ? 1 - t : t);
+      galaxy.scrub(state.mode === 'brain' ? other : 'brain', state.mode === 'brain' ? 1 - t : t);
     }
     const r = e.target.dataset.range;
     if (r) setTune({ [r]: +e.target.value });
@@ -138,10 +141,10 @@ export function createTuner({ $, $$, esc, galaxy, state, toast, remember, recall
   el.addEventListener('change', (e) => {
     const { pick: p, date } = e.target.dataset, v = e.target.value;
     if (e.target.hasAttribute('data-scrub')) {
-      const destination = Number(v) < 50 ? 'body' : other;
+      const destination = Number(v) < 50 ? 'brain' : other;
       galaxy.endScrub();
       if (destination !== state.mode) setMode(destination);
-      else e.target.value = destination === 'body' ? '0' : '100';
+      else e.target.value = destination === 'brain' ? '0' : '100';
       return;
     }
     if (p === 'by' || p === 'also') setOpts(per(p, v));
@@ -169,8 +172,8 @@ export function createTuner({ $, $$, esc, galaxy, state, toast, remember, recall
     drawn(); keep(); sift();
     if (s.links != null) toggleLinks(s.links);
     if (s.words != null) toggleWords(s.words);
-    setMode(s.mode);
-    if (s.look) setFormLook(s.look);
+    const target = savedView(s.mode, s.look);
+    if (target.look) setFormLook(target.look, target.mode); else setMode(target.mode);
     onChange(s.kinds); render();
   }
   function open() { el.classList.remove('hidden'); render(); onToggle(true); }

@@ -19,17 +19,22 @@ function brain(n, topics = 6) {
   return { nodes, list: nodes, groups, counts: groups.map((g) => g.length), links, of, rgb: () => [0.5, 0.6, 0.9], kind: () => [0.5, 0.6, 0.9], tall: false, topics: groups.map((_, i) => ({ id: `t${i}`, name: `Topic ${i}` })), domain: { t0: NOW - 201 * DAY, t1: NOW } };
 }
 
-test('every look of Neural, Shapes and Data gives every entry a real place, whatever the size of the brain', async () => {
+test('every look of Brain, Shapes and Data gives every entry a real place, whatever the size of the brain', async () => {
   const { FORM_MODES, makeForms } = await import('../renderer/forms.js');
   for (const n of [0, 1, 2, 9, 400]) {
     const forms = makeForms();
-    for (const { id, looks } of FORM_MODES) for (const look of looks) for (const dim of id === 'body' ? [undefined] : [undefined, 2, 3]) {
+    for (const { id, looks } of FORM_MODES) for (const look of looks) for (const dim of id === 'brain' ? [undefined] : [undefined, 2, 3]) {
       const at = `${id}/${look.id} with ${n} entries${dim ? ` in ${dim}D` : ''}`;
       const ctx = brain(n);
       const p = forms[id].plan(look.id, { ...ctx, opts: { dim: { [look.id]: dim } } });
       assert.strictEqual(p.seat.size, n, `${at}: every entry has a seat`);
       for (const s of p.seat.values()) assert.ok([...(s.toArray?.() || s)].every(Number.isFinite), `${at}: seat ${JSON.stringify(s)}`);
       assert.ok(p.fit.w > 0 && p.fit.h > 0 && Number.isFinite(p.fit.w + p.fit.h), `${at}: can be framed`);
+      if (!p.grain) {
+        assert.ok(p.dots && p.body, at);
+        p.body.free();
+        continue;
+      }
       const o = { x: 0, y: 0, z: 0, r: 0, g: 0, b: 0 };
       for (const x of ctx.nodes.slice(0, 12)) for (let j = 0; j < 4; j++) { p.grain(x, j, 4, () => 0.37, o); assert.ok(Object.values(o).every((v) => typeof v !== 'number' || Number.isFinite(v)), `${at}: grain ${JSON.stringify(o)}`); }
     }
@@ -50,13 +55,12 @@ test('turning off fibres preserves each filtered Neural layout and its particle 
   ctx.list = ctx.nodes.filter(n => n.group === 1 || n.group === 4);
   ctx.groups = ctx.groups.map(g => g.filter(n => ctx.list.includes(n)));
   ctx.counts = ctx.groups.map(g => g.length);
-  const looks = FORM_MODES.find(f => f.id === 'body').looks;
-  for (const legacy of ['whole', 'nerves', 'skeleton', 'spine', 'brain']) assert.ok(looks.some(l => l.id === legacy));
-  for (const { id } of looks) {
-    const plan = fibres => forms.body.plan(id, { ...ctx, opts: { fibres, palette: 'ocean' } });
+  const looks = FORM_MODES.find(f => f.id === 'brain').looks;
+  for (const { id } of looks.filter(l => l.paths)) {
+    const plan = fibres => forms.brain.plan(id, { ...ctx, opts: { fibres, palette: 'ocean' } });
     const a = plan(true), b = plan(false);
     assert.strictEqual(b.lines.length, 0);
-    if (id !== 'brain') assert.ok(a.lines.length > 0);
+    assert.ok(a.lines.length > 0);
     assert.strictEqual(a.seat.size, ctx.list.length);
     for (const n of ctx.list) {
       assert.deepStrictEqual(a.seat.get(n), b.seat.get(n));
@@ -96,4 +100,59 @@ test('folder and calendar dimensions use the local date and support both path se
   assert.strictEqual(DIMS.folder.label(DIMS.folder.key(n, ctx)), 'Nexus');
   assert.strictEqual(DIMS.year.key(n), 2026);
   assert.strictEqual(DIMS.day.key(n), +new Date(2026, 11, 23));
+});
+
+test('each earlier view reopens inside a single desktop menu', async () => {
+  const { FORM_MODES, savedView, activeItem } = await import('../renderer/forms.js');
+  const [brain, shapes, data] = FORM_MODES;
+  assert.deepStrictEqual(FORM_MODES.map(f => f.id), ['brain', 'shapes', 'data']);
+  assert.strictEqual(brain.menu[0].name, 'Neural');
+  assert.ok(!brain.menu.some(m => ['Nerves', 'Strands', 'Clusters'].includes(m.name)));
+  for (const f of FORM_MODES) {
+    const entries = f.menu.flatMap(m => m.options ? m.options.map(([id]) => id) : [m.id]);
+    assert.deepStrictEqual(entries.sort(), f.looks.map(l => l.id).sort());
+  }
+  for (const [mode, id, family, look] of [
+    ['body', 'whole', 'brain', 'neural'], ['body', 'nerves', 'brain', 'cascade'],
+    ['body', 'skeleton', 'brain', 'bloom'], ['body', 'brain', 'brain', 'cortex'],
+    ['brain', 'nerves', 'brain', 'neural'], ['brain', 'strands', 'brain', 'cascade'],
+    ['brain', 'clusters', 'shapes', 'clusters'], ['threads', null, 'shapes', 'timeline'],
+  ]) assert.deepStrictEqual(savedView(mode, id), { mode: family, look });
+  for (const [f, id, name] of [[shapes, 'chord', 'Wheel'], [shapes, 'sphere', 'Spheres'],
+    [data, 'matrix', 'Heatmap'], [data, 'rhythm', 'Heatmap'], [data, 'ranking', 'Bars']]) {
+    assert.strictEqual(activeItem(f, id).name, name);
+  }
+});
+
+test('Neural keeps a continuous cord and paired branches from one entry to a large library', async () => {
+  const { makeForms } = await import('../renderer/forms.js');
+  const { random } = await import('../renderer/brainlooks.js');
+  const layout = makeForms().brain;
+  for (const [n, groups] of [[1, 1], [20, 15], [3400, 36]]) {
+    const ctx = brain(n, groups);
+    const a = layout.plan('neural', { ...ctx, opts: { glass: true } });
+    const b = layout.plan('neural', { ...ctx, opts: { glass: false, palette: 'ocean' } });
+    assert.ok(a.body?.skin && !b.body);
+    assert.strictEqual(a.seat.size, n);
+    assert.strictEqual(a.label.filter(Boolean).length, groups);
+    const cord = new Set(), out = {}, per = Math.min(980, Math.floor(52000 / n));
+    let left = 0, right = 0, brainLeft = 0, brainRight = 0;
+    for (const node of ctx.nodes) {
+      const randA = random(17 + node.idx), randB = random(17 + node.idx);
+      for (let j = 0; j < per; j++) {
+        a.grain(node, j, per, randA, out);
+        const { x, y, z } = out;
+        b.grain(node, j, per, randB, out);
+        assert.ok(x === out.x && y === out.y && z === out.z, 'appearance changes must not move particles');
+        assert.ok(Number.isFinite(x + y + z) && y >= -43 && y < 40);
+        if (Math.abs(x) < 1.6 && y < 12 && y >= -36) cord.add(Math.floor((y + 36) / 4));
+        if (y < 0 && x < -8) left++;
+        if (y < 0 && x > 8) right++;
+        if (y > 19 && x < 0) brainLeft++;
+        if (y > 19 && x > 0) brainRight++;
+      }
+    }
+    assert.strictEqual(cord.size, 12);
+    assert.ok(Math.min(left, right, brainLeft, brainRight) > 15);
+  }
 });

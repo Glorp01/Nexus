@@ -206,7 +206,7 @@ function tube(at, sides = 18, rows = 40) {
 export const unpack = (b64) => { const t = atob(b64), u = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) u[i] = t.charCodeAt(i); return new DataView(u.buffer); };
 
 /** Builds the brain once, turned a little to one side on its neck, the way a portrait sits. */
-function makeBrain(neck, size = 0.97, turn = 0.86) {
+export function makeBrain(neck, size = 0.97, turn = 0.86) {
   const FOOT = V(0, -16.6, -4.6), c = Math.cos(turn), s = Math.sin(turn);
   const put = (x, y, z, o = V()) => { x -= FOOT.x; y -= FOOT.y; z -= FOOT.z; return o.set((x * c + z * s) * size + neck.x, y * size + neck.y, (z * c - x * s) * size + neck.z); };
   const aim = (x, y, z, o = V()) => o.set(x * c + z * s, y, z * c - x * s).normalize();
@@ -332,6 +332,18 @@ function glassMeshes(B, A, rgb, u) {
   near.renderOrder = 2; glass.renderOrder = 3; out.push(near, glass);
   for (const m of out) m.frustumCulled = false;
   return { all: out, near };
+}
+
+// Desktop particles and the optional translucent surface use the very same
+// coordinates, including the stem. Share one mesh across filter and palette changes.
+export function neuralShell(brain) {
+  const u = sharedUniforms();
+  u.uFrom.value.copy(brain.heart);
+  const glass = glassMeshes(brain, { topic: () => -9 }, null, u);
+  const body = new THREE.Group();
+  body.add(...glass.all);
+  Object.assign(body, { u, skin: glass.near, shown: 0, lasting: true, visible: false });
+  return body;
 }
 
 // ------------------------------------------------------------ the looks
@@ -644,7 +656,7 @@ const LOOKS = {
     const dots = new Cloud(), glow = new Cloud(), lines = new Lines(), seat = new Map();
     const used = new Set(), near = (n) => (of.get(n.idx) || []).map((l) => nodes[l.a === n.idx ? l.b : l.a]).filter((m) => !used.has(m));
     const found = [];
-    for (const n of nodes.slice().sort((a, b) => (of.get(b.idx)?.length || 0) - (of.get(a.idx)?.length || 0))) {
+    for (const n of (ctx.list || nodes).slice().sort((a, b) => (of.get(b.idx)?.length || 0) - (of.get(a.idx)?.length || 0))) {
       if (found.length >= 30 || used.has(n)) continue;
       const first = near(n); if (first.length < 3) continue;
       used.add(n); const kids = [];
@@ -693,6 +705,10 @@ export class BrainLooks {
     if (!ctx.groups.length) ctx = { ...ctx, groups: [[]], counts: [0] }; // nothing saved yet: an empty shape
     const B = id === 'nerves' ? (this.brain ||= makeBrain(spineX(9.5))) : null;
     const p = (LOOKS[id] || LOOKS.nerves)({ ...ctx, degree: (n) => ctx.of.get(n.idx)?.length || 0 }, B);
+    if (ctx.preview) {
+      const { dots, glow, lines, glass, ...rest } = p;
+      return { ...rest, id, dots: { p: dots.p, c: dots.c, l: dots.l } };
+    }
     const u = sharedUniforms(); u.uFrom.value.copy(p.from); u.uReach.value = p.reach; u.uSway.value.set(...p.sway, 0);
     const body = new THREE.Group(); body.visible = false;
     if (p.lines) body.add(p.lines.mesh(u, p.ink || [0.86, 0.9, 1], p.even));

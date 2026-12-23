@@ -7,11 +7,45 @@ import { SHAPE_LOOKS, drawShape } from './shapes.js';
 import { WHITE, mix } from './brainlooks.js';
 
 export { DIMS, INKS, MEASURES };
+// Keep the renderer ids so saved views still restore their precise layout.
+// Closely related layouts share one button and a style selector.
+const styles = [
+  ['Spheres', [['orbits', 'Grouped'], ['sphere', 'Single']]],
+  ['Wheel', [['wheel', 'Bands'], ['chord', 'Chords']]],
+  ['Bars', [['columns', 'Vertical'], ['ranking', 'Ranked']]],
+  ['Heatmap', [['heat', 'Light'], ['matrix', 'Area'], ['rhythm', 'Hours']]],
+];
+function menu(looks) {
+  const seen = new Set(), items = [];
+  for (const look of looks) {
+    const group = styles.find(([, options]) => options.some(([id]) => id === look.id));
+    if (!group) items.push(look);
+    else if (!seen.has(group)) {
+      seen.add(group);
+      items.push({ id: group[1][0][0], name: group[0], options: group[1] });
+    }
+  }
+  return items;
+}
+export const activeItem = (f, id) => f.menu.find(m => m.id === id || m.options?.some(([k]) => k === id)) || f.menu[0];
 export const FORM_MODES = [
-  { id: 'body', label: 'Neural', kicker: 'Topic pathways', looks: NEURAL_LOOKS },
+  { id: 'brain', label: 'Brain', kicker: 'Topic pathways', looks: NEURAL_LOOKS },
   { id: 'shapes', label: 'Shapes', kicker: 'Structure', looks: SHAPE_LOOKS },
   { id: 'data', label: 'Data', kicker: 'Particle charts', looks: DATA_LOOKS },
-];
+].map(f => ({ ...f, menu: menu(f.looks) }));
+
+// 1.2.0 stored the standalone Neural mode under "body". A "nerves" look
+// there meant Cascade, while the old Brain mode used it for the spinal view.
+export function savedView(mode, look) {
+  if (mode === 'threads') return { mode: 'shapes', look: 'timeline' };
+  if (mode === 'body') return { mode: 'brain', look: ({ whole: 'neural', nerves: 'cascade', skeleton: 'bloom', brain: 'cortex' })[look] || look || 'neural' };
+  if (mode === 'brain') {
+    if (look === 'clusters') return { mode: 'shapes', look: 'clusters' };
+    if (look === 'strands') return { mode, look: 'cascade' };
+    if (!look || look === 'nerves') return { mode, look: 'neural' };
+  }
+  return { mode, look };
+}
 
 class Drawn {
   constructor(list, draw) { this.list = list; this.draw = draw; this.live = true; }
@@ -28,4 +62,4 @@ class Drawn {
     return { hub: null, label: null, ...p, id, body: null, size: p.size * few, grain, colour: (n) => mix(ctx.ink(n), WHITE, 0.42) };
   }
 }
-export const makeForms = () => ({ body: new NeuralLooks(inks), shapes: new Drawn(SHAPE_LOOKS, drawShape), data: new Drawn(DATA_LOOKS, drawPlot) });
+export const makeForms = () => ({ brain: new NeuralLooks(inks), shapes: new Drawn(SHAPE_LOOKS, drawShape), data: new Drawn(DATA_LOOKS, drawPlot) });

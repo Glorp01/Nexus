@@ -142,9 +142,17 @@ export function createWorkspace({ $, $$, esc, galaxy, state, tuner, openPart, ex
     stats = overview(galaxy.nodes, state.kindMask, galaxy.domain);
     if (state.detail?.type === 'brief') renderBrief();
     const ink = inks({ opts: galaxy.opts, domain: galaxy.domain, rgb: vividRGB, kind: n => KIND_RGB[n.kindIdx] });
-    const colours = new Map(stats.rows.map(g => [g.group, css(state.mode === 'body' || state.mode === 'data' || state.mode === 'shapes' ? ink(galaxy.nodeMap.get(g.ids[0])) : vividRGB(g.group))]));
+    const colours = new Map(stats.rows.map(g => [g.group, css(state.mode === 'brain' || state.mode === 'data' || state.mode === 'shapes' ? ink(galaxy.nodeMap.get(g.ids[0])) : vividRGB(g.group))]));
     const colour = g => colours.get(g);
     const byTopic = document.body.classList.contains('planned') && (!galaxy.opts.colour || galaxy.opts.colour === 'topic');
+    if (state.mode === 'brain') {
+      for (const g of stats.rows) {
+        const el = galaxy.labelEls.get(galaxy.clusterInfo[g.group].id);
+        if (!el) continue;
+        el.querySelector('.c').textContent = fmt(g.n) + (g.n === 1 ? ' entry' : ' entries');
+        el.style.setProperty('--tint', byTopic ? colour(g.group) : '#a7acb9');
+      }
+    }
     const pos = key.scrollTop;
     key.innerHTML = `<header><b>Topics</b><span>${fmt(stats.total)} entries</span></header>` +
       stats.rows.map(g => `<button data-group="${g.group}" title="Show visible entries in ${esc(galaxy.clusterInfo[g.group].name)}"><i style="background:${byTopic ? colour(g.group) : '#777e89'}"></i><span>${esc(galaxy.clusterInfo[g.group].name)}</span><em>${fmt(g.n)}</em></button>`).join('');

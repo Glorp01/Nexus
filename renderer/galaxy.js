@@ -1,7 +1,7 @@
 // The brain map. Several ways to look at the same brain:
 //   web     — a flat linked graph: a hub per topic, chats and memories joined to it (desktop)
 //   galaxy  — topic constellations circling a centre (a ray-traced black hole in the space look)
-//   brain   — everything as one living shape, one region per topic; the desktop has five looks for it (brainlooks.js)
+//   brain   — everything as one living shape, one region per topic; the desktop adds particle layouts (neural.js)
 //   threads — a timeline: one thread per topic, every entry at its date
 //   strata  — time layers, with the AIs that wrote them above
 //   loop    — the idea loop: idea → try → learn, started from a seed
@@ -42,7 +42,7 @@ const MODE_CFG = {
   rings: { cam: { theta: Math.PI / 2, phi: Math.PI / 2 - 0.02, radius: 101, target: [0, -0.5, 0] }, spin: 0, sway: 0.05, limited: true, hole: 0, bg: 0.3, dust: 0.8, comets: 0, size: 1.05 },
   web: { cam: { theta: Math.PI / 2, phi: Math.PI / 2 - 0.015, radius: 110, target: [0, 0, 0] }, spin: 0, sway: 0.035, limited: true, hole: 0, bg: 0, dust: 0, comets: 0, size: 1.2 },
   // the desktop's planned views (forms.js): each plan brings its own camera
-  ...Object.fromEntries(['body', 'shapes', 'data'].map((id) => [id, { cam: { theta: Math.PI / 2, phi: 1.5, radius: 90, target: [0, 0, 0] }, spin: 0, limited: false, hole: 0, bg: 0.3, dust: 0, comets: 0, size: 1 }])),
+  ...Object.fromEntries(['shapes', 'data'].map((id) => [id, { cam: { theta: Math.PI / 2, phi: 1.5, radius: 90, target: [0, 0, 0] }, spin: 0, limited: false, hole: 0, bg: 0.3, dust: 0, comets: 0, size: 1 }])),
 };
 // The "graph" look: flat black, crisp dots, grey lines, no black hole or Milky Way.
 const GRAPH_DUST = { galaxy: 0.32, brain: 0.45, threads: 0.3, strata: 0.5, loop: 0.5, rings: 0.55, web: 0 };
@@ -674,7 +674,7 @@ void main() {
   float m = clamp((uMorph - aSeed * .35) / .65, 0., 1.);
   float e = m * m * (3. - 2. * m);
   vec3 pos = mix(aFrom, position, e);
-  pos.y += sin(e * 3.14159) * (aSeed - .5) * 7.;
+  pos.y += sin(e * 3.14159) * (aSeed - .5) * min(7., distance(position, aFrom) * .12);
   // new entries stream out of the centre
   float age = clamp((uTime - aBorn) / 2.6, 0., 1.);
   float be = 1. - pow(1. - age, 3.);
@@ -897,12 +897,12 @@ const seg = (a, b, alpha, col, extra = {}) => ({ a: v3(a), b: v3(b), alpha, col,
 export class Galaxy {
   constructor(canvas, { onHover, onSelect, onCluster, onFps, onMode, onReplay, onSelectSeed, onPart, labelsEl, maxDpr = 2, maxScale = null, minScale = 0.6, fpsCap = 0, fitPortrait = false, look = 'space', web3d = false, links = null, brain = null, brainLook = null, forms = null, formLooks = {}, tall = false, frame = null } = {}) {
     // the looks of the Brain view (brainlooks.js), on the desktop; without them the older shape is used
-    this.brains = links !== null ? brain : null;
+    this.brains = links !== null ? forms?.brain || brain : null;
     // views laid out by a plan: the looks of the Brain and, on the desktop, everything in forms.js
     this.forms = links !== null && forms ? forms : null;
     this.families = { ...(this.brains && { brain: this.brains }), ...this.forms };
     this.looks = {};
-    for (const [id, f] of Object.entries(this.families)) { const want = id === 'brain' ? brainLook : formLooks[id]; this.looks[id] = f.list.some((l) => l.id === want) ? want : f.list[0].id; }
+    for (const [id, f] of Object.entries(this.families)) { const want = id === 'brain' ? brainLook ?? formLooks.brain : formLooks[id]; this.looks[id] = f.list.some((l) => l.id === want) ? want : f.list[0].id; }
     this.opts = {};          // choices the planned views share: what to group, colour and sort by
     this.filter = null;      // which entries are shown at all (setFilter)
     this.rev = 0;
@@ -1174,6 +1174,7 @@ export class Galaxy {
     const base = this.tall ? { ...MODE_CFG[mode] || MODE_CFG.galaxy, ...TALL_CFG[mode] } : MODE_CFG[mode] || MODE_CFG.galaxy;
     let cfg = base;
     if (this.look === 'graph') cfg = { ...base, hole: 0, bg: 0, comets: 0, dust: GRAPH_DUST[mode] ?? base.dust * 0.5 };
+    if (mode === 'brain' && this.forms) cfg = { ...cfg, bg: 0 };
     if (mode === 'web' && this._webCache) cfg = { ...cfg, cam: { ...base.cam, radius: this._webFitRadius() } };
     if (this.families[mode]) { // each look draws its own body and is framed to fit
       const p = this.plan;
@@ -1227,7 +1228,7 @@ export class Galaxy {
   _zoomRange() {
     if (this.mode === 'galaxy') return [9, 280];
     if (this.mode === 'web') return [10, Math.max(220, this._webFitRadius() * 2.2)];
-    if (this.mode !== 'brain' && this.fam) return [4, Math.max(200, this._cfg().cam.radius * 2.2)];
+    if (this.fam?.live) return [4, Math.max(200, this._cfg().cam.radius * 2.2)];
     return [this.brains && this.mode === 'brain' ? 10 : 18, 200];
   }
 
@@ -1569,13 +1570,16 @@ export class Galaxy {
     let p = this.plans.get(key);
     if (!p) {
       // Each layout can retain many thousands of particles and curves. Bound live variants.
-      if (fam.live) for (const k of this.plans.keys()) if (k.startsWith(`${mode}|`)) this.plans.delete(k);
+      if (fam.live) for (const [k, old] of this.plans) if (k.startsWith(`${mode}|`)) {
+        if (old.body && !old.body.lasting) old.body.stale = true;
+        this.plans.delete(k);
+      }
       const shown = fam.live ? (n) => !n.off && (this.kindMask >> n.kindIdx) & 1 : () => true;
       const groups = this.clusterInfo.map(() => []), list = this.nodes.filter(shown);
       for (const n of list) groups[n.group].push(n);
       const ctx = { nodes: this.nodes, list, groups, counts: groups.map(g => g.length), links: rel.links, of: rel.of, rgb: vividRGB, kind: n => KIND_RGB[n.kindIdx], tall: this.tall, topics: this.clusterInfo, domain: this.domain, opts: this.opts };
       p = fam.plan(look, ctx);
-      if (fam.live) p.preview = other => this.families[other].plan(this.looks[other], { ...ctx });
+      if (fam.live) p.preview = other => this.families[other].plan(this.looks[other], { ...ctx, preview: true });
       p.seat = new Map([...p.seat].map(([n, at]) => [n.id, at]));
       this.plans.set(key, p);
       if (p.body && !this.bodies.includes(p.body)) this._addBody(p.body);
@@ -1615,7 +1619,13 @@ export class Galaxy {
   /** Choices the planned views share, such as { colour: 'kind' }. */
   setOpts(o) {
     this.opts = { ...this.opts, ...o };
-    if (this.fam?.live) this._refly();
+    if (!this.fam?.live) return;
+    // Appearance changes keep the camera and every particle in place.
+    if (this.mode === 'brain' && this.morph >= 1 && !this.scrubbing && this.plan?.grain) {
+      this._snap(this.starGeo, this._layoutData(this.mode));
+      this._snap(this.grainGeo, this._layoutGrains(this.mode));
+      this._rebuildExtras();
+    } else this._refly();
   }
   /** Show only the entries this says yes to; null shows them all. */
   setFilter(fn) {
@@ -1690,13 +1700,13 @@ export class Galaxy {
 
   _frameBodies(dt, scale) {
     // made ready ahead of time, in a quiet moment, so opening the view is smooth
-    if (!this.plan && this.nodes.length && this.time > 3 && this.time - this.lastInteract > 1.5 && this.morph >= 1) this._planBrain();
+    if (!this.forms && !this.plan && this.nodes.length && this.time > 3 && this.time - this.lastInteract > 1.5 && this.morph >= 1) this._planBrain();
     const at = this.fam && this.plan?.sway && !this.tune.calm ? this.plan.sway : [0, this.swayNow.y, this.swayNow.z];
     const k = 1 - Math.exp(-dt * 2.4);
     this.glowIn += ((this.mode === 'brain' ? 1 : this.fam ? this.plan?.glow ?? 0.7 : 0) - this.glowIn) * k;
     this.swayNow.set(this.swayNow.x + (at[0] - this.swayNow.x) * k, at[1], at[2], this.time);
     for (const b of this.bodies) {
-      const on = !!this.fam && this.plan?.body === b;
+      const on = !!this.fam && this.plan?.body === b && !this.scrubbing && (!b.lasting || this.morph > 0.62);
       if (b.ready) b.shown += ((on ? 1 : 0) - b.shown) * (1 - Math.exp(-dt * (on ? 1.5 : 7)));
       if (!on && b.shown < 0.01) b.shown = 0;
       const warm = b.ready && !b.warm;  // drawn once while still invisible: that loads it
@@ -2692,6 +2702,7 @@ export class Galaxy {
         this.labelEls.set(c.id, el);
       }
       el.querySelector('.n').textContent = c.name;
+      el.title = c.name; c.half = null;
       el.querySelector('.c').textContent = `${c.count} ${c.count === 1 ? 'entry' : 'entries'}`;
       el.dataset.empty = c.count ? '0' : '1';
       el.style.setProperty('--tint', `rgb(${vividRGB(c.index).map((v) => Math.round(v * 255)).join()})`);
@@ -2709,7 +2720,7 @@ export class Galaxy {
   // ---------------------------------------------------------- public controls
   get modeId() { return this.mode; }
 
-  setMode(mode) {
+  setMode(mode, initial = false) {
     if (!MODE_CFG[mode] || mode === this.mode) return;
     this.scrubbing = false;
     this.mode = mode;
@@ -2721,7 +2732,15 @@ export class Galaxy {
     this.pendingSwap = true;
     this.setFocus(null);
     this._setHover(-1, null);
-    this._cameraTo(this._cfg(mode).cam);
+    if (initial && this.fam?.live) {
+      // There is no previous layout on launch. Start at the finished positions
+      // instead of flying up from Galaxy with an unrelated camera angle.
+      this.morph = this.fade = this.fadeGoal = 1;
+      this.grainMix = this.plan?.grain ? 1 : 0;
+      this.pendingSwap = false;
+      this._rebuildExtras();
+      this.home(true);
+    } else this._cameraTo(this._cfg(mode).cam);
     this.cb.onMode?.(mode);
   }
 
@@ -3519,7 +3538,7 @@ export class Galaxy {
       this.orbMat.uniforms.uFade.value = this.ballMix * this.fade * (1 - 0.6 * this.lit);
       this.orbMat.uniforms.uFocus.value = this.focusGroup;
     }
-    star(this.dustMat, { uMorph: this.morph, uAlpha: this.mix.dust, uLitFloor: 0.35, uSizeMul: this.neural && this.look === 'graph' ? 0.45 : 1 });
+    star(this.dustMat, { uMorph: this.morph, uAlpha: this.fam ? 0 : this.mix.dust, uLitFloor: 0.35, uSizeMul: this.neural && this.look === 'graph' ? 0.45 : 1 });
     star(this.cometHeads.material, { uAlpha: this.mix.comets, uLitFloor: 0.4 });
     star(this.decorMat, { uAlpha: this.fade, uSizeMul: this.mode === 'web' ? 0.25 + 0.75 * this._dotMul : 1, uLitFloor: 0.55 });
     star(this.hubMat, { uAlpha: Math.min(1, this.tractDraw * 2.5), uLit: 0, uSizeMul: 1 });
@@ -3561,7 +3580,7 @@ export class Galaxy {
   _frameGrains(dt, star, dist, deep) {
     const p = this.fam ? this.plan : null;
     // a look with dots of its own takes over from the grain once it has formed
-    const goal = !p ? 0 : p.grain ? 1 : p.body ? 1 - THREE.MathUtils.smoothstep(p.body.shown, 0.35, 0.95) : 0;
+    const goal = !p ? 0 : this.scrubbing || p.grain ? 1 : p.body ? 1 - THREE.MathUtils.smoothstep(p.body.shown, 0.35, 0.95) : 0;
     this.grainMix += (goal - this.grainMix) * (1 - Math.exp(-dt * (goal > this.grainMix ? 5 : 3)));
     if (this.grainMix < 0.004 && !goal) this.grainMix = 0;
     this.grains.visible = this.grainMix > 0 && this.grainPer > 0;
@@ -3619,7 +3638,11 @@ export class Galaxy {
       const anchor = own ? c.brainLabel.clone() : glass ? c.brainCenter.clone().multiplyScalar(1.16) : lm === 'brain' ? c.brainCenter : lm === 'web' ? (c.webCenter || c.center) : c.center;
       if (own) anchor.copy(this._live(c.brainLabel));
       const p = this._project(balls ? anchor.clone().addScaledVector(up, (c.webBall || 3) * 1.12 + 0.8) : lm === 'web' ? anchor.clone().add(new THREE.Vector3(0, (c.webR || 2) + 0.8, 0)) : anchor.clone().add(new THREE.Vector3(0, own ? 0.3 : 1.5, 0)));
-      if (glass) p.x = THREE.MathUtils.clamp(p.x, 46, w - 46);
+      if (glass) {
+        const half = (c.half ||= el.offsetWidth / 2 || 46) + 4;
+        p.x = THREE.MathUtils.clamp(p.x, half, w - half);
+        p.half = half;
+      }
       // a name that would sit under the view's caption drops below it
       if (this.keepOut && p.x - 44 < this.keepOut.right && p.y - 30 < this.keepOut.bottom) p.y = this.keepOut.bottom + 42;
       let o = p.behind ? 0 : this.fade;
@@ -3645,7 +3668,7 @@ export class Galaxy {
         if (shown.some((q) => Math.abs(q.x - p.x) < half + q.half - 4 && Math.abs(q.y - p.y) < 30)) o = 0;
         if (said.some((q) => p.x + half > q[0] && p.x - half < q[1] && p.y > q[2] && p.y - 30 < q[3])) o = 0;
         p.half = half;
-      } else if ((balls || glass) && shown.some((q) => Math.abs(q.x - p.x) < 84 && Math.abs(q.y - p.y) < 30)) o *= own ? 0 : 0.12;
+      } else if ((balls || glass) && shown.some((q) => Math.abs(q.x - p.x) < (p.half || 42) + (q.half || 42) && Math.abs(q.y - p.y) < 30)) o *= own ? 0 : 0.12;
       if (this.focusId && this.focusId !== c.id) o *= 0.35;
       if (p.x < -50 || p.x > w + 50 || p.y < -50 || p.y > h + 50) o = 0;
       el.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) translate(-50%, -100%)`;
@@ -3710,13 +3733,13 @@ export class Galaxy {
       const p = this._project(this._live(n.pos));
       if (this._behind(n) || p.behind || p.x < left || p.x > right || p.y < (this.tall ? this.frame.top + 30 : h * 0.16) || p.y > (this.tall ? h - this.frame.bottom - 30 : h * 0.8)) continue;
       if (this.extrasMode === 'galaxy' && this.look === 'space' && Math.hypot(p.x - center.x, p.y - center.y) < 150) continue;
-      if (taken.some(q => this.mode === 'body' ? Math.abs(q.y - p.y) < 34 && Math.abs(q.x - p.x) < 250 : Math.hypot(q.x - p.x, q.y - p.y) < 220)) continue;
+      if (taken.some(q => this.mode === 'brain' && this.forms ? Math.abs(q.y - p.y) < 34 && Math.abs(q.x - p.x) < 250 : Math.hypot(q.x - p.x, q.y - p.y) < 220)) continue;
       const el = document.createElement('button');
       el.className = 'word';
-      const flip = this.mode === 'body' && w > 620 ? p.x < (left + right) / 2 : p.x > (left + right) / 2;
+      const flip = this.mode === 'brain' && this.forms && w > 620 ? p.x < (left + right) / 2 : p.x > (left + right) / 2;
       el.classList.toggle('flip', flip);
       el.innerHTML = '<i></i><span></span>';
-      const limit = this.mode === 'body' ? 42 : 78;
+      const limit = this.mode === 'brain' && this.forms ? 42 : 78;
       el.querySelector('span').textContent = text.length > limit ? `${text.slice(0, limit - 1).trimEnd()}…` : text;
       el.addEventListener('click', (e) => { e.stopPropagation(); this.cb.onSelect?.(n); });
       this.labelsEl.appendChild(el);
@@ -3731,9 +3754,9 @@ export class Galaxy {
     const now = performance.now();
     const calm = W.on && !this.tune.calm && !this.paused && (['galaxy', 'brain', 'rings', 'web'].includes(this.extrasMode) || (this.fam && !this.plan?.flat)) && this.morph >= 1 && this.fade > 0.9
       && !this.replaying && this.time - this.lastInteract > 2.5 && this.hoverIdx < 0 && !document.hidden;
-    if (calm && now > W.next && W.list.length < (this.tall ? 1 : this.mode === 'body' ? 6 : 2)) {
+    if (calm && now > W.next && W.list.length < (this.tall ? 1 : this.mode === 'brain' && this.forms ? 6 : 2)) {
       this._spawnWord();
-      W.next = now + (this.mode === 'body' ? 1150 + Math.random() * 750 : 4800 + Math.random() * 3200);
+      W.next = now + (this.mode === 'brain' && this.forms ? 1150 + Math.random() * 750 : 4800 + Math.random() * 3200);
     }
     W.list = W.list.filter((x) => {
       let age = (now - x.born) / 1000;

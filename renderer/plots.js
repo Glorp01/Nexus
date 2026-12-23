@@ -7,7 +7,7 @@ import { MEASURES, Sheet, banded, bell, clamp, dates, groupBy, hourName, lastTou
 export const DATA_LOOKS = [
   ...CHARTS,
   { id: 'columns', name: 'Columns', text: 'One column for each group, one block for each entry.', by: 'week' },
-  { id: 'ranking', name: 'Ranking', text: 'The same as columns, from most to least.', by: 'topic' },
+  { id: 'ranking', name: 'Ranking', text: 'Groups ranked from largest to smallest. The percentage shows each group’s share of the selection.', by: 'topic' },
   { id: 'growth', name: 'Growth', text: 'Every entry is a thread that starts on the day you saved it, so the pile only grows.', by: 'topic' },
   { id: 'stream', name: 'Stream', text: 'How much of each group you saved over time. A wide band is a busy time for it.', by: 'topic' },
   { id: 'wave', name: 'Wave', text: 'Your pace: the taller the wave, the more you saved around then.', by: null },

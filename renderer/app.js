@@ -1,8 +1,8 @@
 import { Galaxy, MODES as BASE_MODES, WEB_MODE, KINDS, kindKey, topicHex } from './galaxy.js';
-import { BrainLooks, BRAIN_LOOKS } from './brainlooks.js';
-import { FORM_MODES, makeForms } from './forms.js';
-// the desktop adds the Web view in front of the views the phone also has
-const MODES = [WEB_MODE, ...BASE_MODES, ...FORM_MODES].map((m, i) => ({ ...m, n: String(i + 1).padStart(2, '0') }));
+import { FORM_MODES, makeForms, savedView, activeItem } from './forms.js';
+import { NEURAL_LOOKS as BRAIN_LOOKS } from './neural.js';
+// The phone and desktop share the Brain mode. The desktop adds the particle controls.
+const MODES = [...FORM_MODES, WEB_MODE, ...BASE_MODES.filter(m => !['brain', 'threads'].includes(m.id))].map((m, i) => ({ ...m, n: String(i + 1).padStart(2, '0') }));
 import { createViews } from './views.js';
 import { createAgents } from './agents.js';
 import { createExplore } from './explore.js';
@@ -67,15 +67,26 @@ const dateStr = (ts) => new Date(ts).toLocaleDateString(undefined, { month: 'sho
 // ------------------------------------------------------------ galaxy
 const tooltip = $('#tooltip');
 const storedLook = (() => { try { return localStorage.getItem('nexus.look'); } catch { return null; } })();
+const preferences = (() => {
+  try {
+    const looks = JSON.parse(localStorage.getItem('nexus.looks')) || {};
+    const mode = localStorage.getItem('nexus.mode');
+    const old = localStorage.getItem('nexus.brain') || looks.brain;
+    const brain = mode === 'body' ? savedView(mode, looks.body) : savedView('brain', old);
+    delete looks.body;
+    looks.brain = brain.mode === 'brain' ? brain.look : 'neural';
+    const target = ['body', 'brain'].includes(mode) ? brain : savedView(mode, looks[mode]);
+    if (target.look) looks[target.mode] = target.look;
+    return { mode: target.mode, looks };
+  } catch { return { looks: {} }; }
+})();
 const galaxy = new Galaxy($('#galaxy'), {
   labelsEl: $('#labels'),
   look: storedLook === 'space' ? 'space' : 'graph',
   web3d: (() => { try { return localStorage.getItem('nexus.web3d') === '1'; } catch { return false; } })(),
   links: (() => { try { return localStorage.getItem('nexus.links') !== '0'; } catch { return true; } })(),
-  brain: new BrainLooks(),
-  brainLook: (() => { try { return localStorage.getItem('nexus.brain'); } catch { return null; } })(),
   forms: makeForms(),
-  formLooks: (() => { try { return JSON.parse(localStorage.getItem('nexus.looks')) || {}; } catch { return {}; } })(),
+  formLooks: preferences.looks,
   onFps: (f) => { $('#fps').textContent = `${f} fps`; },
   onHover: (node, x, y) => {
     if (!node) { tooltip.classList.add('hidden'); return; }
@@ -1729,7 +1740,7 @@ function renderSettings() {
         <div class="hint" style="margin-top:0"><b>Graph</b> draws fine points of light and thin lines. <b>Space</b> is the original glowing look with the black hole at the centre.</div></div>
       <div class="card"><div class="card-h"><b>Web view</b><div class="right"><div class="seg" id="ap-dim"><button data-dim="2" class="${galaxy.web3d ? '' : 'on'}">2D</button><button data-dim="3" class="${galaxy.web3d ? 'on' : ''}">3D</button></div></div></div>
         <div class="hint" style="margin-top:0"><b>2D</b> lays the web out flat. <b>3D</b> wraps each topic into a ball of dots you can orbit around. <kbd>D</kbd> switches while you are in the Web view.</div></div>
-      <div class="card"><div class="card-h"><b>Brain view</b><div class="right"><div class="seg" id="ap-brain">${brainButtons()}</div></div></div>
+      <div class="card"><div class="card-h"><b>Brain view</b><div class="right"><div class="seg wrap" id="ap-brain">${brainButtons()}</div></div></div>
         <div class="hint" style="margin-top:0"><b>${brainLook().name}.</b> ${esc(brainLook().text)} <kbd>B</kbd> steps through the looks while you are in the Brain view.</div></div>
       <div class="card"><div class="card-h"><b>Dot size</b><div class="right"><div class="seg" id="ap-dots">${DOT_SIZES.map(([id, name]) => `<button data-dots="${id}" class="${state.dotSize === id ? 'on' : ''}">${name}</button>`).join('')}</div></div></div>
         <div class="hint" style="margin-top:0">How big each entry is drawn on the map, in every view.</div></div>
@@ -2242,7 +2253,7 @@ window.addEventListener('keydown', (e) => {
   if (!isTyping() && !e.ctrlKey && !e.altKey && !e.metaKey) {
     if (/^e$/i.test(e.key) && !inSettings) { e.preventDefault(); explore.toggle(); return; }
     if (explore.isOpen() && /^[rwldbv]$/i.test(e.key)) return; // these change the map, which is covered
-    const mi = e.key === '0' ? 10 : Number(e.key);
+    const mi = Number(e.key);
     if (mi >= 1 && mi <= MODES.length) { e.preventDefault(); agents.close(); setMode(MODES[mi - 1].id); return; }
     if (e.key === 'r' || e.key === 'R') { e.preventDefault(); toggleReplay(); return; }
     if (e.key === '/') { e.preventDefault(); toggleAssist(true); $('#input').focus(); return; }
@@ -2251,8 +2262,7 @@ window.addEventListener('keydown', (e) => {
     if (e.key === 'l' || e.key === 'L') { e.preventDefault(); toggleLinks(); return; }
     if (e.key === 'v' || e.key === 'V') { e.preventDefault(); tuner.toggle(); return; }
     const form = FORM_MODES.find((f) => f.id === state.mode);
-    if ((e.key === 'b' || e.key === 'B') && form) { e.preventDefault(); setFormLook(form.looks[(form.looks.indexOf(formLook(form)) + (e.shiftKey ? form.looks.length - 1 : 1)) % form.looks.length].id); return; }
-    if ((e.key === 'b' || e.key === 'B') && state.mode === 'brain') { e.preventDefault(); setBrainLook(BRAIN_LOOKS[(BRAIN_LOOKS.indexOf(brainLook()) + 1) % BRAIN_LOOKS.length].id); return; }
+    if ((e.key === 'b' || e.key === 'B') && form) { e.preventDefault(); setFormLook(form.menu[(form.menu.indexOf(activeItem(form, galaxy.looks[form.id])) + (e.shiftKey ? form.menu.length - 1 : 1)) % form.menu.length].id); return; }
     if ((e.key === 'd' || e.key === 'D') && state.mode === 'web') { e.preventDefault(); setWeb3D(!galaxy.web3d); return; }
   }
   if (e.key === 'Escape') {
@@ -2277,7 +2287,6 @@ const MODE_TEXT = {
   web: 'Each topic is a hub. Its chats hang off it, and every memory hangs off the chat it came from.',
   galaxy: 'Every memory, chat and note as a point in space, grouped by topic around one centre.',
   brain: 'Everything you know as one living shape, with each topic in its own region.',
-  threads: 'One line per topic across time, with the questions, ideas and dead ends along the way.',
   strata: 'Your brain in layers by date, with the AIs that contributed sitting above them.',
   loop: 'Ideas worth testing, suggested from your own notes and chats. Try one and save what happened.',
   rings: 'A year wheel: oldest in the middle, newest at the edge, one slice per topic.',
@@ -2292,8 +2301,7 @@ const allEntries = () => [...(state.brain?.memories || []), ...(state.brain?.cha
 const kindOfEntry = (e) => (e.type === 'chat' ? kindKey('chat', e) : e.type === 'note' ? 'note' : kindKey('memory', e));
 
 function buildModeChrome() {
-  const order = ['body','brain','shapes','data','web','galaxy','threads','strata','rings','loop'];
-  $('#modes').innerHTML = order.map(id => MODES.find(m => m.id === id)).map((m) => `<button data-mode="${m.id}" title="${m.label}: ${m.kicker.toLowerCase()} (${Number(m.n)})">${m.label}</button>`).join('');
+  $('#modes').innerHTML = MODES.map((m) => `<button data-mode="${m.id}" title="${m.label}: ${m.kicker.toLowerCase()} (${Number(m.n)})">${m.label}</button>`).join('');
   $$('#modes button').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
   $('#legend').innerHTML = KINDS.map((k, i) => `<button data-k="${i}" title="Click to show or hide · double-click to show only this"><i style="background:${k.color};color:${k.color}"></i>${k.label}<span class="n"></span></button>`).join('')
     + '<span class="time" title="Colour shows when each entry was saved"><span class="a"></span><i></i><span class="b"></span><span class="lbl"></span></span><span class="ink-key"></span>'
@@ -2326,14 +2334,14 @@ function renderLegendCounts() {
   $('#legend .time .b').textContent = byMonth ? 'Dec' : fmt(t1);
 }
 
-function setMode(mode, { save = true } = {}) {
+function setMode(mode, { save = true, initial = false } = {}) {
   if (!MODES.some((m) => m.id === mode)) mode = 'web';
   explore.close();
   const changed = state.mode !== mode;
   state.mode = mode;
   document.body.dataset.mode = mode;
   document.body.classList.toggle('planned', FORM_MODES.some((f) => f.id === mode));
-  galaxy.setMode(mode);
+  galaxy.setMode(mode, initial);
   if (save) remember('nexus.mode', mode);
   $$('#modes button').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
   $('#sb-mode').textContent = MODES.find((m) => m.id === mode)?.label || '';
@@ -2368,11 +2376,6 @@ function renderCaption(animate = false) {
     acts = `<div class="seg" id="cap-dim" title="Show the web flat or in 3D (D)"><button data-dim="2" class="${galaxy.web3d ? '' : 'on'}">2D</button><button data-dim="3" class="${galaxy.web3d ? 'on' : ''}">3D</button></div>`;
   }
   if (state.mode === 'galaxy') stats = stat(entries.length, 'entries') + stat(topics, topics === 1 ? 'topic' : 'topics') + stat(since, 'since');
-  if (state.mode === 'brain') {
-    stats = stat(entries.length, 'entries') + stat(topics, topics === 1 ? 'region' : 'regions') + stat(b.memories.reduce((s, x) => s + (x.recalls || 0), 0), 'recalls');
-    acts = `<div class="seg" id="cap-brain" title="Change how the brain looks (B)">${brainButtons()}</div>`;
-  }
-  if (state.mode === 'threads') stats = stat(topics, 'threads') + stat(kinds('question'), kinds('question') === 1 ? 'open question' : 'open questions') + stat(kinds('dead_end'), kinds('dead_end') === 1 ? 'dead end' : 'dead ends');
   if (state.mode === 'strata') {
     const ais = new Set(b.chats.map((c) => c.provider || c.source).filter((p) => ['claude', 'openai', 'gemini'].includes(p))).size;
     stats = stat(entries.length, 'entries') + stat(ais, ais === 1 ? 'AI' : 'AIs') + stat(since, 'since');
@@ -2391,14 +2394,14 @@ function renderCaption(animate = false) {
   if (form) {
     const seen = new Set(galaxy.nodes.filter((n) => !n.off && ((state.kindMask >> n.kindIdx) & 1)).map((n) => n.group)).size;
     stats = stat(galaxy.shownCount, galaxy.shownCount === 1 ? 'entry' : 'entries') + stat(seen, seen === 1 ? 'topic' : 'topics');
-    acts = `<div class="seg wrap" id="cap-look" title="Step through these (B)">${form.looks.map((l) => `<button data-form="${l.id}" class="${l === look ? 'on' : ''}">${l.name}</button>`).join('')}</div>`;
+    const item = activeItem(form, look.id);
+    acts = `<div class="seg wrap" id="cap-look" title="Step through these (B)">${form.menu.map((l) => `<button data-form="${l === item ? look.id : l.id}" class="${l === item ? 'on' : ''}">${l.name}</button>`).join('')}</div>`;
   }
   if (tuner.filtered()) acts += `<button class="pill" data-cap="all" title="Stop filtering">Showing ${galaxy.shownCount.toLocaleString()} of ${entries.length.toLocaleString()} ×</button>`;
   workspace.render(look?.name || m.label);
-  const html = `<div class="cap-head"><h2>${m.label}</h2><span class="kk">${m.kicker}</span><button data-collapse aria-label="Collapse view controls" title="Collapse (V)">${xIcon}</button><button class="cap-guide" id="guide-btn" title="How to read this view">?</button></div><p>${m.id === 'web' && galaxy.web3d ? 'Each topic is a ball of its chats and memories. Drag to look around, scroll to move in, click a name to open it.' : m.id === 'brain' ? brainLook().text : form ? look.text : MODE_TEXT[m.id]}</p><div class="stats">${stats}</div>${acts ? `<div class="acts">${acts}</div>` : ''}${guideHTML()}`;
+  const html = `<div class="cap-head"><h2>${m.label}</h2><span class="kk">${m.kicker}</span><button data-collapse aria-label="Collapse view controls" title="Collapse (V)">${xIcon}</button><button class="cap-guide" id="guide-btn" title="How to read this view">?</button></div><p>${m.id === 'web' && galaxy.web3d ? 'Each topic is a ball of its chats and memories. Drag to look around, scroll to move in, click a name to open it.' : form ? look.text : MODE_TEXT[m.id]}</p><div class="stats">${stats}</div>${acts ? `<div class="acts">${acts}</div>` : ''}${guideHTML()}`;
   const wire = () => {
     $$('#cap-dim button', el).forEach((b) => b.addEventListener('click', () => setWeb3D(b.dataset.dim === '3')));
-    $$('#cap-brain button', el).forEach((b) => b.addEventListener('click', () => setBrainLook(b.dataset.brain)));
     $$('#cap-look button', el).forEach((b) => b.addEventListener('click', () => setFormLook(b.dataset.form)));
     $('[data-cap="twin"]', el)?.addEventListener('click', () => showDetail('twin', 'twin'));
     $('[data-cap="replay"]', el)?.addEventListener('click', toggleReplay);
@@ -2597,8 +2600,7 @@ function paletteCommands() {
     { group: 'Actions', title: 'Toggle assistant', sub: 'Ctrl+J', icon: ICON.act, run: () => toggleAssist() },
     { group: 'Actions', title: graph ? 'Use the space look' : 'Use the graph look', sub: 'Appearance', icon: ICON.act, run: () => setLook(graph ? 'space' : 'graph') },
     { group: 'Actions', title: galaxy.web3d ? 'Show the Web view flat' : 'Show the Web view in 3D', sub: 'D', icon: ICON.act, run: () => { setMode('web'); setWeb3D(!galaxy.web3d); } },
-    ...BRAIN_LOOKS.map((l) => ({ group: 'Actions', title: `Brain look: ${l.name}`, sub: l.id === galaxy.brainLook ? 'in use' : 'B', icon: ICON.act, run: () => { setMode('brain'); setBrainLook(l.id); } })),
-    ...FORM_MODES.flatMap((f) => f.looks.map((l) => ({ group: 'Views', title: `${f.label}: ${l.name}`, sub: state.mode === f.id && formLook(f) === l ? 'in use' : '', icon: ICON.mode, run: () => setFormLook(l.id, f.id) }))),
+    ...FORM_MODES.flatMap((f) => f.menu.map((l) => ({ group: 'Views', title: `${f.label}: ${l.name}`, sub: state.mode === f.id && activeItem(f, galaxy.looks[f.id]) === l ? 'in use' : '', icon: ICON.mode, run: () => setFormLook(l.id, f.id) }))),
     ...tuner.setups().map((s) => ({ group: 'Views', title: `Setup: ${s.name}`, sub: 'saved', icon: ICON.mode, run: () => tuner.use(s) })),
     { group: 'Actions', title: 'Adjust this view', sub: 'V', icon: ICON.act, run: () => tuner.open() },
     { group: 'Actions', title: 'Import chat history', sub: '', icon: ICON.act, run: () => doImport() },
@@ -2710,7 +2712,7 @@ function renderLitBar() {
 
 const tuner = createTuner({
   $, $$, esc, galaxy, state, toast, remember, recallPref, xIcon, setMode, setFormLook, toggleLinks, toggleWords,
-  form: () => { const f = FORM_MODES.find((x) => x.id === state.mode); return f && { id: f.id, look: formLook(f) }; },
+  form: () => { const f = FORM_MODES.find((x) => x.id === state.mode); return f && { id: f.id, look: formLook(f), item: activeItem(f, galaxy.looks[f.id]) }; },
   onChange: (kinds) => {
     if (kinds != null && kinds !== state.kindMask) { state.kindMask = kinds; galaxy.setKindMask(kinds); $$('#legend button').forEach((b) => b.classList.toggle('off', !((kinds >> Number(b.dataset.k)) & 1))); }
     document.body.dataset.ink = galaxy.opts.colour || 'topic';
@@ -2788,14 +2790,20 @@ const brainButtons = () => BRAIN_LOOKS.map((l) => `<button data-brain="${l.id}" 
 function setBrainLook(id) {
   galaxy.setBrainLook(id);
   remember('nexus.brain', galaxy.brainLook);
+  remember('nexus.looks', JSON.stringify(galaxy.looks));
   document.body.dataset.brain = galaxy.brainLook;
   renderCaption(false);
+  tuner.render();
 }
 
 const formLook = (form) => form.looks.find((l) => l.id === galaxy.looks[form.id]) || form.looks[0];
 function setFormLook(id, mode = state.mode) {
-  if (mode !== state.mode) { galaxy.setLookOf(mode, id); setMode(mode); }
   galaxy.setLookOf(mode, id);
+  if (mode !== state.mode) setMode(mode);
+  if (mode === 'brain') {
+    document.body.dataset.brain = galaxy.brainLook;
+    remember('nexus.brain', galaxy.brainLook);
+  }
   remember('nexus.looks', JSON.stringify(galaxy.looks));
   if (galaxy.opts.open != null) tuner.setOpts({ open: null });
   renderCaption(false);
@@ -2830,7 +2838,7 @@ function toggleLinks(force) {
   $('[data-act="links"]')?.classList.toggle('on', on);
   document.body.classList.toggle('links-off', !on);
   tuner.render();
-  if (typeof force !== 'boolean') toast(!on ? 'Neural links are hidden' : ['threads', 'strata', 'loop'].includes(galaxy.mode) ? 'Neural links are on. In this view they show when you point at a dot.' : 'Neural links are showing');
+  if (typeof force !== 'boolean') toast(!on ? 'Neural links are hidden' : ['strata', 'loop'].includes(galaxy.mode) ? 'Neural links are on. In this view they show when you point at a dot.' : 'Neural links are showing');
 }
 
 function toggleWords(force) {
@@ -2847,11 +2855,9 @@ const LINK_ROW = ['Links', 'Solid: a memory and its chat. Dotted: entries that s
 const MODE_GUIDE = {
   web: [['Dots', 'White dots are topics. Coloured dots are entries, coloured by kind as the key shows.'], ['Lines', 'Grey joins an entry to its topic.'], LINK_ROW, ['Size', 'Bigger topics hold more; bigger entries matter more.']],
   galaxy: [['Place', 'Grouped by topic around one centre.'], ['Colour', 'What kind of entry it is, as the key shows.'], ['Size', 'Longer chats and more important memories are bigger.'], LINK_ROW],
-  brain: [['Place', 'Each topic has its own region. The look you pick decides its shape.'], ['Colour', 'Which topic it belongs to: the dot beside each name. In Fibres, what kind of entry it is.'], ['Size', 'A bigger point holds more.'], LINK_ROW],
-  threads: [['Place', 'One lane per topic, oldest on the left.'], ['Colour', 'What kind of entry it is, as the key shows.'], ['Size', 'A bigger point holds more.'], ['Lines', 'Each topic in the order it happened.']],
   strata: [['Place', 'Time runs bottom to top, one layer per period. The AIs sit above.'], ['Colour', 'When it was saved, oldest to newest.'], ['Size', 'A bigger point holds more.'], ['Lines', 'Which AI each entry came from.']],
   loop: [['Place', 'Ideas to try in the grid; ones that worked in the circle.'], ['Colour', 'An idea’s status; your brain below by time.'], ['Size', 'The idea you picked is larger.'], ['Lines', 'From an idea back to the entries it came from.']],
-  body: [['Place', 'Each topic has a region in the cortex and a bundle of fibres. The fibres describe the layout. Neural links show actual relationships.'], ['Colour', 'Which topic it belongs to, unless you pick another colour with V.'], ['Particles', 'Bright points are entries; the fine ones around them belong to the same entry.'], LINK_ROW],
+  brain: [['Place', 'Neural puts recent entries inside the brain and older ones along the cord and paired branches. Click a topic label to explore it.'], ['Colour', 'Choose topic, kind, AI or age.'], ['Particles', 'Each bright point opens an entry. Its surrounding particles move with it when you change layouts.'], LINK_ROW],
   shapes: [['Place', 'Grouped by what you choose with V: topic, kind, AI, tag, date and more.'], ['Particles', 'Every entry gets the same amount, so fuller means more.'], ['Names', 'Click one to see what is in it.'], LINK_ROW],
   data: [['Place', 'Read from the axes and names. V changes what they measure.'], ['Particles', 'Every entry gets the same amount, so fuller means more.'], ['Names', 'Click one to see what is in it.'], ['Points', 'Each bright point is one entry. Click it to open it.']],
   rings: [['Place', 'Oldest in the middle, newest at the edge, one slice per topic.'], ['Colour', 'When it was saved, as the key shows.'], ['Size', 'A bigger point holds more.'], ['Lines', 'Each topic growing outward over time.']],
@@ -2999,12 +3005,14 @@ async function boot() {
   if (fresh) {
     remember('nexus.layout', '3');
     toggleAssist(false, { save: false }); togglePages(false, { save: false });
-    galaxy.setLookOf('body', 'whole');
-    remember('nexus.looks', JSON.stringify(galaxy.looks));
+    galaxy.setLookOf('brain', 'neural');
   }
-  const saved = fresh ? null : recallPref('nexus.mode');
+  remember('nexus.brain', galaxy.brainLook);
+  remember('nexus.looks', JSON.stringify(galaxy.looks));
+  document.body.dataset.brain = galaxy.brainLook;
+  const saved = fresh ? null : preferences.mode;
   if (recallPref('nexus.studio') !== '0' && !galaxy.blind) tuner.open();
-  setMode(saved && MODES.some((m) => m.id === saved) ? saved : 'body');
+  setMode(saved && MODES.some((m) => m.id === saved) ? saved : 'brain', { initial: true });
   if (galaxy.blind) { togglePages(true, { save: false }); toggleAssist(true, { save: false }); }
   renderCounts();
   api.syncStatus().then(renderSyncStatus).catch(() => renderSyncStatus(null));

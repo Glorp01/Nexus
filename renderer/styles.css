@@ -1003,15 +1003,12 @@ body.links-off #legend .links, body[data-mode="strata"] #legend .links, body[dat
 #mode-caption::before { content: ""; position: absolute; inset: -30px -60px -24px -40px; z-index: -1; pointer-events: none; background: radial-gradient(closest-side, rgba(11, 11, 11, 0.8) 35%, rgba(11, 11, 11, 0)); }
 
 /* ---------------------------------------------------------- the Brain view: its looks, and colour by topic */
-#cap-brain { pointer-events: auto; }
 body[data-mode="brain"]:not([data-brain="fibres"]) #labels .cl-label .n::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--tint); vertical-align: 1px; }
-body[data-mode="brain"]:not([data-brain="fibres"]) #legend button i { background: #7d7d7a !important; }
 body[data-mode="brain"][data-brain="fibres"] #labels.graph-look .cl-label::before { inset: -5px -14px; background: radial-gradient(closest-side, rgba(11, 11, 11, 0.94) 55%, rgba(11, 11, 11, 0)); }
 
 /* ---------------------------------------------------------- the same fine light in the interface: the key's dots glow like the map's */
 #legend button i, #labels .cl-label .n::before { box-shadow: 0 0 7px 0 currentColor; }
 #labels .cl-label .n::before { color: var(--tint); }
-body[data-mode="brain"]:not([data-brain="fibres"]) #legend button i { box-shadow: none; }
 
 /* ---------------------------------------------------------- model and effort: the line above the chat box, its menu, and Settings */
 #composer { position: relative; }
