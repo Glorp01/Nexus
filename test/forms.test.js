@@ -41,6 +41,27 @@ test('every look of Brain, Shapes and Data gives every entry a real place, whate
   }
 });
 
+test('on a phone the charts grow upwards: names, lines, entries and particles together, and only up and down', async () => {
+  const { FORM_MODES, makeForms } = await import('../renderer/forms.js');
+  let grown = 0;
+  for (const { id, looks } of FORM_MODES.filter((f) => f.id !== 'brain')) for (const { id: look } of looks) {
+    const draw = (tall) => makeForms()[id].plan(look, { ...brain(200), tall, opts: {} });
+    const wide = draw(false), tall = draw(true), k = tall.fit.h / wide.fit.h;
+    if (k > 1) grown++;
+    assert.ok(k >= 1 && tall.fit.w === wide.fit.w && tall.fit.h <= Math.max(wide.fit.h, wide.fit.w * 1.36), look);
+    const near = (a, b, what) => assert.ok(Math.abs(a - b) < 1e-6, `${look}: ${what} ${a} ${b}`);
+    const a = [...wide.seat], b = [...tall.seat];
+    a.forEach(([n, at], i) => {
+      near(at.x, b[i][1].x, 'across'); near(at.y * k, b[i][1].y, 'up');
+      const o = {}, q = {}; wide.grain(n, 1, 4, () => 0.37, o); tall.grain(b[i][0], 1, 4, () => 0.37, q);
+      near(o.y * k, q.y, 'particle'); near(o.x, q.x, 'particle across');
+    });
+    wide.ticks.forEach((t, i) => near(t.at[1] * k, tall.ticks[i].at[1], 'name'));
+    wide.guides.forEach((g, i) => { near(g.a[1] * k, tall.guides[i].a[1], 'line'); near(g.b[1] * k, tall.guides[i].b[1], 'line'); });
+  }
+  assert.ok(grown >= 15, `${grown} charts grew`);
+});
+
 test('axis steps are round and cover the data', async () => {
   const { steps } = await import('../renderer/dims.js');
   for (const max of [1, 3, 9, 47, 113, 2600]) {

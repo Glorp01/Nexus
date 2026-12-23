@@ -895,8 +895,9 @@ const seg = (a, b, alpha, col, extra = {}) => ({ a: v3(a), b: v3(b), alpha, col,
 
 // ------------------------------------------------------------ Galaxy
 export class Galaxy {
-  constructor(canvas, { onHover, onSelect, onCluster, onFps, onMode, onReplay, onSelectSeed, onPart, labelsEl, maxDpr = 2, maxScale = null, minScale = 0.6, fpsCap = 0, fitPortrait = false, look = 'space', web3d = false, links = null, brain = null, brainLook = null, forms = null, formLooks = {}, tall = false, frame = null } = {}) {
+  constructor(canvas, { onHover, onSelect, onCluster, onFps, onMode, onReplay, onSelectSeed, onPart, labelsEl, maxDpr = 2, maxScale = null, minScale = 0.6, fpsCap = 0, fitPortrait = false, look = 'space', web3d = false, links = null, brain = null, brainLook = null, forms = null, formLooks = {}, tall = false, frame = null, grains = GRAINS } = {}) {
     // the looks of the Brain view (brainlooks.js), on the desktop; without them the older shape is used
+    this.grainMax = grains; // phones on battery saver draw fewer
     this.brains = links !== null ? forms?.brain || brain : null;
     // views laid out by a plan: the looks of the Brain and, on the desktop, everything in forms.js
     this.forms = links !== null && forms ? forms : null;
@@ -1316,7 +1317,7 @@ export class Galaxy {
 
   _rebuildGrains() {
     if (!this.forms) return;
-    const N = this.nodes.length, per = N ? THREE.MathUtils.clamp(Math.floor((GRAINS * this.tune.density) / N), 1, 980) : 0;
+    const N = this.nodes.length, per = N ? THREE.MathUtils.clamp(Math.floor((this.grainMax * this.tune.density) / N), 1, 980) : 0;
     const was = this.grainAt && { at: this.grainAt, per: this.grainPer, ...this._morphState(this.grainGeo) };
     const g = pointsGeometry(N * per), a = g.attributes;
     this.grainPer = per; this.grainAt = new Map();
@@ -3182,7 +3183,7 @@ export class Galaxy {
       this._keepNear();
     };
     // phone: names and words let fingers through, so a drag or pinch can start on them; a tap finds them here
-    const named = (x, y) => [...this.words.list.map((w) => w.el), ...this.labelEls.values()].find((n) => {
+    const named = (x, y) => [...this.words.list.map((w) => w.el), ...this.labelEls.values(), ...this.modeLabelEls.map((l) => l.el).filter((n) => n.tagName === 'BUTTON')].find((n) => {
       if (Number(n.style.opacity) < 0.3) return false;
       const r = n.getBoundingClientRect();
       return x > r.left - 4 && x < r.right + 4 && y > r.top - 4 && y < r.bottom + 4;
@@ -3734,7 +3735,12 @@ export class Galaxy {
     for (const l of this.modeLabelEls) {
       const p = this._project(l.pos);
       let o = p.behind ? 0 : this.fade;
-      if (taken) { // a planned view: a name that has no room waits until there is some
+      if (taken && this.tall) { // a phone keeps the whole name on the screen, unless its place is off it
+        const lw = (l.w ||= l.el.offsetWidth), from = l.align === 'right' ? lw + 4 : l.align === 'left' ? 4 : lw / 2 + 4, to = l.align === 'right' ? w - 4 : l.align === 'left' ? w - lw - 4 : w - lw / 2 - 4;
+        if (p.x < -14 || p.x > w + 14) o = 0;
+        p.x = THREE.MathUtils.clamp(p.x, from, Math.max(from, to));
+      }
+      if (taken && o) { // a planned view: a name that has no room waits until there is some
         const lw = (l.w ||= l.el.offsetWidth), lh = (l.h ||= l.el.offsetHeight) / 2, x = l.align === 'right' ? p.x - lw : l.align === 'left' ? p.x : p.x - lw / 2, box = [x - 5, x + lw + 5, p.y - lh, p.y + lh];
         if ((this.keepOut && box[0] < this.keepOut.right && box[2] < this.keepOut.bottom) || taken.some((q) => box[0] < q[1] && box[1] > q[0] && box[2] < q[3] && box[3] > q[2])) o = 0; else taken.push(box);
       }

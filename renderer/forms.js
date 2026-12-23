@@ -1,4 +1,4 @@
-// The planned views that only the desktop app has: Neural, Shapes and Data. Each family answers
+// The planned views, on the PC and the phone: Neural, Shapes and Data. Each family answers
 // plan(look, ctx) the way BrainLooks does, and gives every entry its share of the grain.
 import { NeuralLooks, NEURAL_LOOKS } from './neural.js';
 import { DIMS, INKS, MEASURES, inks } from './dims.js';
@@ -47,6 +47,20 @@ export function savedView(mode, look) {
   return { mode, look };
 }
 
+// Charts with straight sides, which can grow upwards to fill a phone. Round ones keep their shape.
+const UPRIGHT = new Set(['branches', 'treemap', 'timeline', 'spikes', 'heat', 'matrix', 'rhythm', 'sparks', 'returns', 'balance', 'changes', 'columns', 'ranking', 'growth', 'stream', 'wave', 'calendar', 'scatter', 'lifelines', 'flow']);
+/** Makes a finished chart up to 2.1 times taller, everything in it by the same amount. */
+function stretch(p, grain) {
+  const k = Math.min(2.1, (1.35 * p.fit.w) / p.fit.h);
+  if (k <= 1) return grain;
+  p.fit = { w: p.fit.w, h: p.fit.h * k };
+  p.cam = { ...p.cam, target: [p.cam.target[0], p.cam.target[1] * k, p.cam.target[2]] };
+  for (const at of p.seat.values()) at.y *= k;
+  for (const t of p.ticks) t.at = [t.at[0], t.at[1] * k, t.at[2]];
+  for (const g of [...p.guides, ...(p.lines || [])]) { g.a[1] *= k; g.b[1] *= k; }
+  return (n, j, per, r, o) => { grain(n, j, per, r, o); o.y *= k; };
+}
+
 class Drawn {
   constructor(list, draw) { this.list = list; this.draw = draw; this.live = true; }
   plan(id, ctx) {
@@ -55,6 +69,7 @@ class Drawn {
     const S = this.draw(id, Object.assign(ctx, { ink: inks(ctx), by: opts.by?.[id] || look.by, also: opts.also?.[id] || look.also }));
     const { cell, ctx: _, ...p } = S, few = Math.min(1.7, Math.max(1, (600 / ctx.list.length) ** 0.22));
     let grain = (n, j, per, r, o) => cell.get(n)?.(j, per, r, o);
+    if (ctx.tall && UPRIGHT.has(id)) grain = stretch(p, grain);
     // the other number of dimensions: charts get some depth, spatial shapes are pressed flat
     const want = opts.dim?.[id];
     if (want === 3 && p.flat) { const inner = grain; p.flat = false; p.cam = { ...p.cam, theta: Math.PI / 2 - 0.5, phi: 1.22 }; p.turn = 0.2; p.deep = 40; for (const at of p.seat.values()) at.z = 1.6; grain = (n, j, per, r, o) => { inner(n, j, per, r, o); o.z += 1.6 * (1 - 2 * r()); }; }

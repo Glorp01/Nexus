@@ -15,14 +15,13 @@ const quiet = (p) => Promise.resolve(p).catch(() => {});
 // ---------------------------------------------------------------- preferences kept on this phone
 const PREF_KEY = 'nexus.prefs';
 export const prefs = Object.assign(
-  { haptics: true, quality: 'balanced', smooth: true, words: true, provider: '', mode: 'web', web3d: false, links: true, brainLook: 'nerves', dots: 's', reminders: true, agentAlerts: true, agentAI: '' },
+  { haptics: true, quality: 'balanced', smooth: true, words: true, provider: '', mode: 'brain', web3d: false, links: true, dots: 's', reminders: true, agentAlerts: true, agentAI: '' },
   (() => { try { return JSON.parse(localStorage.getItem(PREF_KEY) || '{}'); } catch { return {}; } })(),
 );
 export function setPref(k, v) {
   prefs[k] = v;
   try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch {}
 }
-if (!prefs.redesign) { prefs.mode = 'web'; setPref('redesign', 1); } // the first start on 1.2 opens on the new Web view
 
 // ---------------------------------------------------------------- touch feedback
 export const haptic = {

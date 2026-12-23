@@ -11,7 +11,8 @@ const RANGES = [['', 'All'], ['30', '30 d'], ['182', '6 mo'], ['365', 'Year']];
 const day = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const noon = (s, end) => (s ? +new Date(`${s}T${end ? '23:59:59' : '00:00:00'}`) : null);
 
-export function createTuner({ $, $$, esc, galaxy, state, toast, remember, recallPref, xIcon, toggleLinks, toggleWords, form, setMode, setFormLook, onChange, onToggle }) {
+/** `without` leaves out ways to group and measure by that a device has no numbers for. */
+export function createTuner({ $, $$, esc, galaxy, state, toast, remember, recallPref, xIcon, toggleLinks, toggleWords, form, setMode, setFormLook, onChange, onToggle, without = [] }) {
   const el = $('#tuner');
   const read = (k, or) => { try { return JSON.parse(recallPref(k)) || or; } catch { return or; } };
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -45,7 +46,7 @@ export function createTuner({ $, $$, esc, galaxy, state, toast, remember, recall
   const range = (name, min, max, step) => `<input type="range" data-range="${name}" min="${min}" max="${max}" step="${step}" value="${tune[name]}"/>`;
   const row = (label, control, tip = '') => `<label class="tu-row" ${tip ? `title="${tip}"` : ''}><span>${label}</span>${control}</label>`;
   const line = (label, control) => `<div class="tu-row"><span>${label}</span>${control}</div>`;
-  const dims = Object.entries(DIMS).map(([id, d]) => [id, d.name]), measures = Object.entries(MEASURES).map(([id, m]) => [id, m.name]);
+  const dims = Object.entries(DIMS).filter(([id]) => !without.includes(id)).map(([id, d]) => [id, d.name]), measures = Object.entries(MEASURES).filter(([id]) => !without.includes(id)).map(([id, m]) => [id, m.name]);
 
   const panels = new Set();
   const section = title => `<details class="tu-section" ${panels.has(title) ? 'open' : ''}><summary>${title}</summary>`;

@@ -11,7 +11,7 @@ import { haptic, prefs, setPref, deviceInfo, updater, isNative, ensureNotifyPerm
 import * as db from './db.js';
 import * as offline from './offline.js';
 import icon from './img/icon.png';
-import { setDots, setLinks } from './map.js';
+import { setDots, setLinks, setWords } from './map.js';
 import { openModels } from './models.js';
 
 let me = null;
@@ -308,7 +308,7 @@ function openSettings() {
       const k = b.dataset.toggle;
       const on = !(prefs[k] !== false);
       setPref(k, on);
-      if (k === 'words') app.galaxy?.setWords(on);
+      if (k === 'words') setWords(on);
       if (k === 'links') setLinks(on);
       if (k === 'agentAlerts' && on) await ensureNotifyPermission();
       if (k === 'reminders') { if (on) await ensureNotifyPermission(); scheduleReminders([...replica.view.notes.values()]); }
