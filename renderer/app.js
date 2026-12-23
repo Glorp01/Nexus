@@ -1,9 +1,13 @@
 import { Galaxy, MODES as BASE_MODES, WEB_MODE, KINDS, kindKey, topicHex } from './galaxy.js';
 import { BrainLooks, BRAIN_LOOKS } from './brainlooks.js';
+import { FORM_MODES, makeForms } from './forms.js';
 // the desktop adds the Web view in front of the views the phone also has
-const MODES = [WEB_MODE, ...BASE_MODES].map((m, i) => ({ ...m, n: String(i + 1).padStart(2, '0') }));
+const MODES = [WEB_MODE, ...BASE_MODES, ...FORM_MODES].map((m, i) => ({ ...m, n: String(i + 1).padStart(2, '0') }));
 import { createViews } from './views.js';
 import { createAgents } from './agents.js';
+import { createExplore } from './explore.js';
+import { createTuner } from './tuner.js';
+import { startTour } from './tour.js';
 import { createModelPicker } from './modelpick.js';
 import { marked } from '../node_modules/marked/lib/marked.esm.js';
 import DOMPurify from '../node_modules/dompurify/dist/purify.es.mjs';
@@ -69,6 +73,8 @@ const galaxy = new Galaxy($('#galaxy'), {
   links: (() => { try { return localStorage.getItem('nexus.links') !== '0'; } catch { return true; } })(),
   brain: new BrainLooks(),
   brainLook: (() => { try { return localStorage.getItem('nexus.brain'); } catch { return null; } })(),
+  forms: makeForms(),
+  formLooks: (() => { try { return JSON.parse(localStorage.getItem('nexus.looks')) || {}; } catch { return {}; } })(),
   onFps: (f) => { $('#fps').textContent = `${f} fps`; },
   onHover: (node, x, y) => {
     if (!node) { tooltip.classList.add('hidden'); return; }
@@ -79,16 +85,18 @@ const galaxy = new Galaxy($('#galaxy'), {
       tooltip.innerHTML = `<div class="k"><span class="dot" style="background:${color}"></span>Idea · ${lab}</div><b>${esc(it.text)}</b>${it.why ? `<div style="color:#a4a4a4;margin-top:3px">${esc(trunc(it.why, 160))}</div>` : ''}`;
     } else if (node.kind === 'memory') {
       const kc = KINDS.find((k) => k.id === kindKey('memory', it))?.color || '#ccc';
-      tooltip.innerHTML = `<div class="k"><span class="dot" style="background:${kc}"></span>${esc((it.kind || 'fact').replace('_', ' '))} · ${esc(cl)} · ${esc(dateStr(it.createdAt))}</div>${esc(trunc(it.text, 180))}`;
+      tooltip.innerHTML = `<div class="k"><span class="dot" style="background:${kc}"></span>${esc((it.kind || 'fact').replace('_', ' '))} · ${esc(cl)}</div>${esc(trunc(it.text, 180))}`;
     } else if (node.kind === 'note') {
       tooltip.innerHTML = `<div class="k"><span class="dot note"></span>Note · ${esc(cl)}${it.pinned ? ' · shared' : ''}</div><b>${esc(it.title || 'Untitled')}</b>${it.body ? `<div style="color:#a4a4a4;margin-top:3px">${esc(trunc(plainBody(it.body).replace(/\s+/g, ' '), 160))}</div>` : ''}`;
     } else {
       tooltip.innerHTML = `<div class="k"><span class="dot ${esc(it.provider || it.source)}"></span>${esc(label(it.provider || it.source))} chat · ${esc(cl)}</div><b>${esc(it.title)}</b>${it.summary ? `<div style="color:#a4a4a4;margin-top:3px">${esc(trunc(it.summary, 160))}</div>` : ''}`;
     }
-    if (node.kind !== 'seed' && galaxy.linksOn) {
-      const c = galaxy.connectionsOf(node.id);
+    if (node.kind !== 'seed') {
+      const c = galaxy.connectionsOf(node.id), named = (n) => trunc(n.item.title || n.item.text || 'Untitled', 46);
+      const near = [...c.linked, ...c.related.map((r) => r.node)].slice(0, 2);
       const bits = [c.linked.length && `<i class="ln"></i>${c.linked.length} linked`, c.related.length && `<i class="ln dots"></i>${c.related.length} related`].filter(Boolean);
-      if (bits.length) tooltip.innerHTML += `<div class="tl">${bits.map((x) => `<span>${x}</span>`).join('')}</div>`;
+      const when = [`Saved ${dateStr(it.createdAt || node.t)}`, it.updatedAt - it.createdAt > 6e4 && `changed ${rel(it.updatedAt)}`, ...(it.tags || []).slice(0, 4).map((t) => `#${t}`)].filter(Boolean);
+      tooltip.innerHTML += `<div class="tm">${esc(when.join(' · '))}</div>${bits.length ? `<div class="tl">${bits.map((x) => `<span>${x}</span>`).join('')}</div>${near.map((n) => `<div class="tn">${esc(named(n))}</div>`).join('')}` : ''}`;
     }
     tooltip.classList.remove('hidden');
     const r = tooltip.getBoundingClientRect();
@@ -101,6 +109,7 @@ const galaxy = new Galaxy($('#galaxy'), {
     showDetail(node.kind, node.id);
   },
   onCluster: (id) => { galaxy.focusCluster(id); showDetail('cluster', id); },
+  onPart: (t) => openPart(t),
   onReplay: (p, t) => onReplayUI(p, t),
   onSelectSeed: (seed) => { tooltip.classList.add('hidden'); selectSeed(seed.id, { scroll: true }); },
 });
@@ -180,11 +189,36 @@ function renderGreeting() {
     lines.push('Ask anything — Claude, ChatGPT and Gemini all share this memory.');
   }
   for (const r of (d.reminders || []).filter((x) => !x.done).reverse().slice(-3)) lines.unshift(`Reminder ${whenText(r.remindAt)}: ${trunc(r.title || 'note', 70)}`);
+  renderHome();
   $('#empty-actions').classList.toggle('hidden', !!(b.memories.length || b.chats.length || notes.length));
   typer.lines = lines;
   typer.i = 0;
   if (!typer.timer) runTyper();
 }
+
+/** Under the greeting, until a chat is open: what to pick up, what needs a look, and something from the past. */
+function renderHome() {
+  const b = state.brain, el = $('#home');
+  const chats = b.chats.filter((c) => c.messageCount !== 0).sort((x, y) => y.updatedAt - x.updatedAt).slice(0, 4);
+  const old = b.memories.filter((m) => Date.now() - m.createdAt > 21 * 864e5 && ['fact', 'idea', 'decision', 'dead_end'].includes(kindOfEntry(m)));
+  const past = old[Math.floor(Date.now() / 864e5) % (old.length || 1)]; // a different one each day
+  const t = state.tidy, n = t ? t.same.length + t.differ.length + t.old.length : 0;
+  const asks = b.memories.filter((m) => m.kind === 'question').length;
+  const color = (e) => KINDS.find((k) => k.id === kindOfEntry(e)).color;
+  el.innerHTML = [
+    chats.length && `<section><h4>Pick up where you left off</h4>${chats.map((c) => `<button data-chat="${c.id}"><span>${esc(c.title)}</span><em>${esc(label(c.provider || c.source))} · ${rel(c.updatedAt)}</em></button>`).join('')}</section>`,
+    past && `<section><h4>From your memory</h4><button class="past" data-mem="${past.id}"><b>${esc(trunc(past.text, 170))}</b><em>${esc(clusterName(past.clusterId))} · ${rel(past.createdAt)}</em></button></section>`,
+    (n || asks) && `<section><h4>Worth a look</h4>${n ? `<button data-go="tidy"><span>${n} ${n === 1 ? 'thing' : 'things'} to tidy up</span><em>repeats, conflicts, old plans</em></button>` : ''}${asks ? `<button data-go="asks"><span>${asks} open ${asks === 1 ? 'question' : 'questions'}</span><em>you haven’t answered yet</em></button>` : ''}</section>`,
+  ].filter(Boolean).join('');
+}
+$('#home').addEventListener('click', (e) => {
+  const d = e.target.closest('button')?.dataset;
+  if (!d) return;
+  if (d.chat) { openChat(d.chat); galaxy.focusNode(d.chat); }
+  else if (d.mem) { galaxy.focusNode(d.mem); showDetail('memory', d.mem); }
+  else if (d.go === 'tidy') explore.open('tidy');
+  else explore.open('cards', { kind: 'question' });
+});
 
 function runTyper() {
   const el = $('#typer-text');
@@ -264,10 +298,11 @@ const messagesEl = $('#messages');
 function updateInset() {
   const detailOpen = !$('#detail').classList.contains('hidden');
   const stageW = $('#stage').clientWidth || innerWidth;
-  const px = detailOpen && stageW > 760 ? -((detailEl.offsetWidth || 380) + 12) : 0;
+  const px = detailOpen && stageW > 760 ? -((detailEl.offsetWidth || 380) + 12) : tuner.isOpen() && stageW > 760 ? -276 : 0;
   document.body.classList.toggle('detail-open', detailOpen);
   document.documentElement.style.setProperty('--inset', `${px}px`);
   galaxy.setInset(px);
+  galaxy.setFrame({ bottom: galaxy.fam && $('#stage').clientHeight < 760 ? 58 : 0 }); // in a short window a chart's own labels must clear the legend
 }
 
 // ---- docked panels: the sidebar (Ctrl+P) and the assistant (Ctrl+J) remember whether they're open
@@ -689,13 +724,14 @@ api.on('chat:start', ({ chatId, userMessage, recalled, chat }) => {
         const b = document.createElement('button');
         b.className = 'recall';
         b.textContent = `Recalled ${recalled.length} ${recalled.length === 1 ? 'memory' : 'memories'}`;
-        b.onclick = () => { galaxy.pulse(recalled); };
+        b.title = 'Light these on the map';
+        b.onclick = () => lightEntries(recalled, 'Recalled for your question');
         state.pendingUserEl.appendChild(b);
       }
     }
     if (chat && !state.brain.chats.some((c) => c.id === chat.id)) state.brain.chats.push(chat);
   }
-  if (recalled?.length) galaxy.pulse(recalled);
+  if (recalled?.length) { galaxy.pulse(recalled); lightEntries(recalled, 'Recalled for your question', { stay: true }); }
 });
 
 api.on('chat:delta', ({ chatId, text }) => {
@@ -709,12 +745,14 @@ api.on('chat:delta', ({ chatId, text }) => {
 async function refreshBrain(evt = {}) {
   state.brain = await api.getBrain();
   galaxy.setData(state.brain, { animate: true });
+  tuner.fresh();
   renderGreeting();
   renderList();
   renderCaption();
   renderLegendCounts();
   renderSeedsPanel();
   renderCounts();
+  explore.refresh();
   if (state.detail?.type === 'note') { if (!byId(state.detail.id)) closeDetail(); }
   else if (state.detail) showDetail(state.detail.type, state.detail.id, { keepCamera: true });
   if (evt.addedNotes?.length) {
@@ -793,8 +831,8 @@ function markRibbon() {
   const cover = document.body.classList.contains('agents-open');
   $$('#ribbon [data-rib]').forEach((b) => {
     const r = b.dataset.rib;
-    const on = cover ? r === 'agents' : (side && r === state.tab) || (r === 'when' && state.detail?.type === 'when') || (r === 'table' && state.detail?.type === 'table')
-      || (r === 'twin' && state.detail?.type === 'twin') || (r === 'graph' && state.mode === 'web');
+    const on = cover ? r === 'agents' : (r === 'explore' && explore.isOpen()) || (side && r === state.tab) || (r === 'when' && state.detail?.type === 'when') || (r === 'table' && state.detail?.type === 'table')
+      || (r === 'twin' && state.detail?.type === 'twin') || (r === 'graph' && state.mode === 'web' && !explore.isOpen());
     b.classList.toggle('on', on);
   });
 }
@@ -807,7 +845,8 @@ $('#ribbon').addEventListener('click', (e) => {
   if (r === 'agents') return agents.toggle();
   const covered = agents.isOpen();
   if (!['search', 'import', 'devices'].includes(r)) agents.close();
-  if (r === 'graph') { if (state.mode !== 'web') setMode('web'); else { galaxy.home(); closeDetail(); } }
+  if (r === 'explore') { if (covered) explore.open(); else explore.toggle(); return; }
+  if (r === 'graph') { if (explore.isOpen()) explore.close(); else if (state.mode !== 'web') setMode('web'); else { galaxy.home(); closeDetail(); } }
   else if (r === 'search') openPalette();
   else if (['notes', 'memories', 'chats', 'clusters'].includes(r)) {
     if (state.tab === r && !covered && !$('#pages').classList.contains('hidden')) togglePages(false); else openTab(r);
@@ -822,6 +861,18 @@ $('#ribbon').addEventListener('click', (e) => {
 $$('#tabs button').forEach((b) => b.addEventListener('click', () => openTab(b.dataset.tab)));
 $('#search').addEventListener('input', (e) => { state.query = e.target.value.toLowerCase(); state.listLimit = 200; renderList(); });
 
+const kindDot = (e) => { const k = KINDS.find((x) => x.id === kindOfEntry(e)); return `<i style="background:${k.color}" title="${k.label}"></i>`; };
+/** The heading a row sits under: pinned first, then by how long ago it changed. */
+function whenGroup(e) {
+  if (e.pinned) return 'Pinned';
+  const today = new Date().setHours(0, 0, 0, 0), t = e.updatedAt;
+  if (t >= today) return 'Today';
+  if (t >= today - 864e5) return 'Yesterday';
+  if (t >= today - 6 * 864e5) return 'This week';
+  return new Date(t).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+}
+const grouped = (list, one) => list.map((e, i) => (i && whenGroup(list[i - 1]) === whenGroup(e) ? '' : `<div class="when">${whenGroup(e)}</div>`) + one(e)).join('');
+
 function renderList() {
   if ($('#pages').classList.contains('hidden') || !state.brain) return;
   const q = state.query;
@@ -832,26 +883,26 @@ function renderList() {
   if (state.tab === 'memories') {
     items = b.memories.filter((m) => !q || m.text.toLowerCase().includes(q) || clusterName(m.clusterId).toLowerCase().includes(q))
       .sort((x, y) => (y.pinned - x.pinned) || y.updatedAt - x.updatedAt);
-    html = items.slice(0, state.listLimit).map((m) => `
+    html = grouped(items.slice(0, state.listLimit), (m) => `
       <div class="item ${state.detail?.id === m.id ? 'active' : ''}" data-type="memory" data-id="${m.id}">
-        <div class="t">${esc(m.text)}</div>
-        <div class="m">${m.pinned ? '<span class="tag gold">pinned</span>' : ''}<span class="tag">${esc(clusterName(m.clusterId))}</span><span>${esc(label(m.origin))}</span><span>${rel(m.updatedAt)}</span></div>
-      </div>`).join('');
+        <div class="t">${kindDot(m)}${esc(m.text)}</div>
+        <div class="m"><span>${esc(clusterName(m.clusterId))}</span><span>${esc(label(m.origin))}</span><span>${rel(m.updatedAt)}</span></div>
+      </div>`);
     if (!items.length) html = `<div class="empty">${q ? 'No memories match.' : 'No memories yet.<br>Chat with any AI below, or import your history — Nexus distills each conversation into memories.'}</div>`;
   } else if (state.tab === 'notes') {
     items = (b.notes || []).filter((n) => !q || (n.title || '').toLowerCase().includes(q) || (n.body || '').toLowerCase().includes(q))
       .sort((x, y) => (y.pinned - x.pinned) || y.updatedAt - x.updatedAt);
-    html = items.slice(0, state.listLimit).map((n) => `
+    html = grouped(items.slice(0, state.listLimit), (n) => `
       <div class="item ${state.detail?.id === n.id ? 'active' : ''}" data-type="note" data-id="${n.id}">
         <div class="t"><b>${esc(n.title || 'Untitled')}</b></div>
         ${n.body ? `<div class="s">${esc(plainBody(n.body).replace(/\s+/g, ' ').slice(0, 220))}</div>` : ''}
         <div class="m">${n.pinned ? '<span class="tag gold">shared with every AI</span>' : ''}${n.remindAt ? `<span class="tag ${n.remindedAt ? '' : 'gold'}">${n.remindedAt ? 'reminded' : 'reminder'} · ${esc(whenText(n.remindAt))}</span>` : ''}<span>${rel(n.updatedAt)}</span>${n.source && n.source !== 'you' ? `<span>by ${esc(label(n.source))}</span>` : ''}</div>
-      </div>`).join('');
+      </div>`);
     if (!items.length) html = `<div class="empty">${q ? 'No notes match.' : 'No notes yet.<br>Write anything — every AI can read your notes.<br>You can also ask any AI in chat to “save a note” or “remind me”.'}</div>`;
   } else if (state.tab === 'chats') {
     items = b.chats.filter((c) => !q || c.title.toLowerCase().includes(q) || (c.summary || '').toLowerCase().includes(q))
       .sort((x, y) => y.updatedAt - x.updatedAt);
-    html = items.slice(0, state.listLimit).map((c) => {
+    html = grouped(items.slice(0, state.listLimit), (c) => {
       const p = c.provider || c.source;
       const st = { imported: '<span class="tag">not distilled</span>', queued: '<span class="tag gold">queued</span>', pending: '<span class="tag">distilling soon</span>', error: '<span class="tag" style="color:#ff9a9a">distill failed</span>' }[c.distill] || '';
       return `
@@ -860,7 +911,7 @@ function renderList() {
         ${c.summary ? `<div class="s">${esc(c.summary)}</div>` : ''}
         <div class="m"><span class="dot ${esc(p)}"></span><span>${esc(label(p))}</span><span>${c.messageCount} msgs</span><span>${rel(c.updatedAt)}</span>${st}</div>
       </div>`;
-    }).join('');
+    });
     if (!items.length) html = `<div class="empty">${q ? 'No chats match.' : 'No conversations yet.'}</div>`;
   } else {
     const counts = new Map();
@@ -871,7 +922,7 @@ function renderList() {
       .sort((x, y) => ((counts.get(y.id) || 0) + (ccounts.get(y.id) || 0)) - ((counts.get(x.id) || 0) + (ccounts.get(x.id) || 0)));
     html = `<input class="field" id="new-topic" placeholder="+ New topic (Enter to add)" maxlength="40" style="width:calc(100% - 12px);margin:0 6px 6px">` + items.map((c) => `
       <div class="item" data-type="cluster" data-id="${c.id}">
-        <div class="t"><b>${esc(c.name)}</b></div>
+        <div class="t"><i style="background:${topicHex(b.clusters.indexOf(c))}"></i><b>${esc(c.name)}</b></div>
         ${c.summary ? `<div class="s">${esc(c.summary)}</div>` : ''}
         <div class="m">${c.own ? '<span class="tag">yours</span>' : ''}<span>${counts.get(c.id) || 0} memories</span><span>${ccounts.get(c.id) || 0} chats</span></div>
       </div>`).join('');
@@ -981,6 +1032,7 @@ function showDetail(type, id, { keepCamera = false } = {}) {
     if (prev && !prev.title.trim() && !prev.body.trim()) api.deleteNote(prev.id);
   }
   state.detail = { type, id };
+  tuner.close();
   galaxy.hold(['memory', 'chat', 'note'].includes(type) ? id : null);
   noteEditor = null;
   setTimeout(markRibbon, 0);
@@ -989,9 +1041,9 @@ function showDetail(type, id, { keepCamera = false } = {}) {
   detailEl.classList.toggle('tall', type === 'when');
   if (type === 'note') return showNoteEditor(id, { keepCamera });
   if (type === 'twin') return showTwin();
-  if (type === 'when' || type === 'table') {
+  if (type === 'when' || type === 'table' || type === 'part') {
     detailEl.classList.remove('hidden');
-    if (type === 'when') views.renderWhen(detailEl); else views.renderTable(detailEl, typeof id === 'object' ? id : null);
+    if (type === 'when') views.renderWhen(detailEl); else if (type === 'part') views.renderPart(detailEl, id); else views.renderTable(detailEl, typeof id === 'object' ? id : null);
     updateInset();
     renderList();
     return;
@@ -1018,12 +1070,14 @@ function showDetail(type, id, { keepCamera = false } = {}) {
         ${m.revisions?.length ? `<div class="d-section">Revisions · kept, dated (${m.revisions.length})</div><div class="d-list">${m.revisions.slice().reverse().map((r) => `<div class="rev"><span class="when">${dateStr(r.at)}</span><span class="was">${esc(r.text)}</span></div>`).join('')}</div>` : ''}
         <div class="d-actions">
           <button class="pill ${m.pinned ? 'primary' : ''}" id="mem-pin">${m.pinned ? 'Pinned to profile' : 'Pin to profile'}</button>
+          <button class="pill" id="mem-path">Find a path</button>
           <button class="pill" id="mem-edit">Edit</button>
           <button class="pill danger" id="mem-del">Delete</button>
         </div>
       </div>`;
     detailEl.innerHTML = html;
     const textEl = $('#mem-text', detailEl);
+    $('#mem-path', detailEl).onclick = () => { closeDetail(); explore.pathFrom(m); };
     $('#mem-edit', detailEl).onclick = (e) => {
       if (textEl.contentEditable === 'true') {
         textEl.contentEditable = 'false';
@@ -1323,6 +1377,7 @@ function openView(v) {
   if (v === 'when') showDetail('when', 'when');
   else if (v === 'table') showDetail('table', {});
   else if (MODES.some((m) => m.id === v)) setMode(v);
+  else explore.open(v);
 }
 function runAction(a, { fresh = false, prevMode = state.mode } = {}) {
   if (!a.ok) return;
@@ -1502,6 +1557,48 @@ function wireProviderCards(body) {
   picker.wireSettings(body);
 }
 
+// ---- Settings, Backup
+async function renderBackup(body, { asking = null } = {}) {
+  const b = await api.backup.status();
+  if (state.settingsSec !== 'backup') return;
+  const when = (t) => new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const size = (n) => (n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
+  const row = (f, where) => `<div class="bk" data-name="${esc(f.name)}" data-where="${where}"><span>${when(f.at)}<small>${size(f.size)}${f.safety ? ' · saved just before a restore' : ''}</small></span><button class="pill" data-restore>Restore…</button></div>`;
+  body.innerHTML = `
+    <h2>Backup</h2>
+    <p class="lede">Copies of your brain: its memories, chats, notes, topics and images. Your sign-in, API keys and settings are never in them.</p>
+    ${asking ? `<div class="card" role="alertdialog" aria-label="Restore this backup"><div class="card-h"><b>Go back to ${when(asking.info.madeAt)}?</b></div>
+      <div class="hint" style="margin-top:0">That backup holds ${asking.info.memories.toLocaleString()} memories, ${asking.info.chats.toLocaleString()} chats and ${asking.info.notes.toLocaleString()} notes, and it replaces what's in Nexus now. Nexus saves a copy of how things are first, so you can come back, and then restarts.</div>
+      <div class="row"><button class="pill primary" id="bk-yes">Restore and restart</button><button class="pill" id="bk-no">Cancel</button></div></div>` : ''}
+    <div class="card"><div class="card-h"><b>Back up every day</b><small>${b.at ? `last one ${rel(b.at)}` : 'none yet'}</small><div class="right"><button class="pill" id="bk-now">Back up now</button><label class="switch" title="Back up every day"><input type="checkbox" id="bk-auto" aria-label="Back up every day" ${b.auto ? 'checked' : ''}/><span></span></label></div></div>
+      <div class="hint" style="margin-top:0">Kept on this PC when something has changed: the newest 10, and one a month for a year.</div></div>
+    <div class="card"><div class="card-h"><b>Also copy to your drive</b><small>${b.drive && b.driveAt ? `last copied ${rel(b.driveAt)}` : ''}</small><div class="right">${b.folder ? '<button class="pill" id="bk-pick">Change folder</button>' : ''}<label class="switch" title="Copy backups to your drive"><input type="checkbox" id="bk-drive" aria-label="Copy backups to your drive" ${b.drive ? 'checked' : ''}/><span></span></label></div></div>
+      <div class="hint" style="margin-top:0">${b.folder ? `Goes to <code>${esc(b.folder)}</code>, in a folder named Nexus backups.` : 'Pick a folder that Google Drive, OneDrive or Dropbox keeps in sync, or one on an external disk.'} These copies aren't encrypted, so anyone who can open that folder can read them.</div>
+      ${b.drive && b.driveError ? `<p class="bk-err">The last copy didn't reach your drive: ${esc(b.driveError)}</p>` : ''}</div>
+    <div class="card"><div class="card-h"><b>Your backups</b><div class="right"><button class="pill" id="bk-folder">Open folder</button><button class="pill" id="bk-file">Choose a file…</button></div></div>
+      <div class="bk-list">${b.pc.map((f) => row(f, 'pc')).join('') || '<div class="hint" style="margin-top:0">No backups yet. The first one is made a minute or two after Nexus starts.</div>'}</div></div>
+    ${b.onDrive.length ? `<div class="card"><div class="card-h"><b>On your drive</b></div><div class="bk-list">${b.onDrive.map((f) => row(f, 'drive')).join('')}</div></div>` : ''}`;
+  const run = async (p) => { const r = await p; if (!r.ok && !r.canceled) toast(r.error, { kind: 'error' }); await renderBackup(body); return r; };
+  $('#bk-auto', body).onchange = (e) => run(api.backup.set({ auto: e.target.checked }));
+  $('#bk-drive', body).onchange = (e) => run(api.backup.set({ drive: e.target.checked }));
+  $('#bk-pick', body)?.addEventListener('click', () => run(api.backup.set({ pick: true })));
+  $('#bk-now', body).onclick = async (e) => { e.target.disabled = true; const r = await run(api.backup.now()); if (r.ok) toast(r.drive && r.driveError ? 'Backed up on this PC. The drive copy didn\'t work.' : 'Backed up.', { kind: 'gold' }); };
+  $('#bk-folder', body).onclick = () => api.backup.openFolder('pc');
+  const ask = (ref, info) => { renderBackup(body, { asking: { ...ref, info } }).then(() => { body.scrollTop = 0; $('#bk-yes', body)?.focus(); }); };
+  $('#bk-file', body).onclick = async () => { const r = await api.backup.pick(); if (r.ok) ask({ name: r.name, where: r.where }, r.info); else if (!r.canceled) toast(r.error, { kind: 'error' }); };
+  $$('[data-restore]', body).forEach((x) => x.addEventListener('click', async () => {
+    const { name, where } = x.closest('.bk').dataset;
+    const r = await api.backup.inspect({ name, where });
+    if (r.ok) ask({ name, where }, r.info); else toast(r.error, { kind: 'error' });
+  }));
+  $('#bk-no', body)?.addEventListener('click', () => renderBackup(body));
+  $('#bk-yes', body)?.addEventListener('click', async (e) => {
+    e.target.disabled = true;
+    const r = await api.backup.restore({ name: asking.name, where: asking.where });
+    if (r.ok) toast('Restarting with your backup…', { kind: 'gold' }); else { toast(r.error, { kind: 'error' }); renderBackup(body); }
+  });
+}
+
 function renderSettings() {
   const s = state.settings;
   const body = $('#settings-body');
@@ -1604,6 +1701,9 @@ function renderSettings() {
     $('#d-pause', body)?.addEventListener('click', async () => { await api.pauseImports(); await refreshBrain(); renderSettings(); });
     $('#d-folder', body).onclick = () => api.openDataFolder();
     $('#d-export', body).onclick = async () => { const r = await api.exportBrain(); if (r.ok) toast('Brain exported'); };
+  } else if (sec === 'backup') {
+    renderBackup(body);
+    return;
   } else if (sec === 'devices') {
     renderDevices(body);
     return;
@@ -2109,6 +2209,7 @@ $('#controls').addEventListener('click', async (e) => {
     b.classList.toggle('on', paused);
     $('#pause-ico').innerHTML = paused ? '<path d="M7 5l12 7-12 7z"/>' : '<path d="M9 5v14M15 5v14"/>';
   }
+  if (act === 'tune') tuner.toggle();
   if (act === 'full') api.toggleFullscreen();
   if (act === 'words') toggleWords();
   if (act === 'links') toggleLinks();
@@ -2123,16 +2224,21 @@ window.addEventListener('keydown', (e) => {
     if (covered && e.key === 'Escape') { if (isTyping()) document.activeElement.blur(); else agents.close(); return; }
     if (/^a$/i.test(e.key) && !isTyping() && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); agents.toggle(); return; }
     if (covered && e.ctrlKey && /^[npj]$/i.test(e.key)) agents.close();
-    else if (covered && !e.ctrlKey && (isTyping() || !(Number(e.key) >= 1))) return; // the map's own keys rest while it's covered
+    else if (covered && !e.ctrlKey && (isTyping() || !/^\d$/.test(e.key))) return; // the map's own keys rest while it's covered
   }
   if (!isTyping() && !e.ctrlKey && !e.altKey && !e.metaKey) {
-    const mi = Number(e.key);
+    if (/^e$/i.test(e.key) && !inSettings) { e.preventDefault(); explore.toggle(); return; }
+    if (explore.isOpen() && /^[rwldbv]$/i.test(e.key)) return; // these change the map, which is covered
+    const mi = e.key === '0' ? 10 : Number(e.key);
     if (mi >= 1 && mi <= MODES.length) { e.preventDefault(); agents.close(); setMode(MODES[mi - 1].id); return; }
     if (e.key === 'r' || e.key === 'R') { e.preventDefault(); toggleReplay(); return; }
     if (e.key === '/') { e.preventDefault(); $('#input').focus(); return; }
     if (e.key === 't' || e.key === 'T') { e.preventDefault(); if (state.detail?.type === 'when') closeDetail(); else showDetail('when', 'when'); return; }
     if (e.key === 'w' || e.key === 'W') { e.preventDefault(); toggleWords(); return; }
     if (e.key === 'l' || e.key === 'L') { e.preventDefault(); toggleLinks(); return; }
+    if (e.key === 'v' || e.key === 'V') { e.preventDefault(); tuner.toggle(); return; }
+    const form = FORM_MODES.find((f) => f.id === state.mode);
+    if ((e.key === 'b' || e.key === 'B') && form) { e.preventDefault(); setFormLook(form.looks[(form.looks.indexOf(formLook(form)) + (e.shiftKey ? form.looks.length - 1 : 1)) % form.looks.length].id); return; }
     if ((e.key === 'b' || e.key === 'B') && state.mode === 'brain') { e.preventDefault(); setBrainLook(BRAIN_LOOKS[(BRAIN_LOOKS.indexOf(brainLook()) + 1) % BRAIN_LOOKS.length].id); return; }
     if ((e.key === 'd' || e.key === 'D') && state.mode === 'web') { e.preventDefault(); setWeb3D(!galaxy.web3d); return; }
   }
@@ -2141,6 +2247,8 @@ window.addEventListener('keydown', (e) => {
     if (galaxy.replayingNow) return galaxy.stopReplay();
     if (!$('#settings').classList.contains('hidden')) return closeSettings();
     if (!detailEl.classList.contains('hidden')) return closeDetail();
+    if (tuner.isOpen() && !explore.isOpen()) { if (isTyping()) document.activeElement.blur(); return tuner.close(); }
+    if (explore.isOpen()) { if (isTyping()) document.activeElement.blur(); else explore.close(); return; }
     if (state.chatId && document.activeElement !== $('#input')) return closeChat();
   }
   if (e.ctrlKey && e.key.toLowerCase() === 'k') { e.preventDefault(); openPalette(); }
@@ -2174,7 +2282,7 @@ function buildModeChrome() {
   $('#modes').innerHTML = MODES.map((m) => `<button data-mode="${m.id}" title="${m.label}: ${m.kicker.toLowerCase()} (${Number(m.n)})">${m.label}</button>`).join('');
   $$('#modes button').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
   $('#legend').innerHTML = KINDS.map((k, i) => `<button data-k="${i}" title="Click to show or hide · double-click to show only this"><i style="background:${k.color};color:${k.color}"></i>${k.label}<span class="n"></span></button>`).join('')
-    + '<span class="time" title="Colour shows when each entry was saved"><span class="a"></span><i></i><span class="b"></span><span class="lbl"></span></span>'
+    + '<span class="time" title="Colour shows when each entry was saved"><span class="a"></span><i></i><span class="b"></span><span class="lbl"></span></span><span class="ink-key"></span>'
     + '<span class="links" title="Neural links (L)"><span><i class="ln"></i>linked</span><span><i class="ln dots"></i>related</span></span>';
   $$('#legend button').forEach((b) => {
     const bit = 1 << Number(b.dataset.k);
@@ -2205,9 +2313,11 @@ function renderLegendCounts() {
 
 function setMode(mode, { save = true } = {}) {
   if (!MODES.some((m) => m.id === mode)) mode = 'web';
+  explore.close();
   const changed = state.mode !== mode;
   state.mode = mode;
   document.body.dataset.mode = mode;
+  document.body.classList.toggle('planned', FORM_MODES.some((f) => f.id === mode));
   galaxy.setMode(mode);
   if (save) remember('nexus.mode', mode);
   $$('#modes button').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
@@ -2218,6 +2328,7 @@ function setMode(mode, { save = true } = {}) {
   renderCaption(changed);
   renderSeedsPanel();
   renderLegendCounts();
+  tuner.render();
   updateInset();
 }
 
@@ -2261,12 +2372,21 @@ function renderCaption(animate = false) {
     const c = (s) => seeds.filter((x) => x.status === s).length;
     stats = stat(c('untested') + c('testing'), 'to try') + stat(c('held'), 'kept') + stat(c('dead_end'), c('dead_end') === 1 ? 'dead end' : 'dead ends');
   }
-  const html = `<div class="cap-head"><h2>${m.label}</h2><span class="kk">${m.kicker}</span><button class="cap-guide" id="guide-btn" title="How to read this view">?</button></div><p>${m.id === 'web' && galaxy.web3d ? 'Each topic is a ball of its chats and memories. Drag to look around, scroll to move in, click a name to open it.' : m.id === 'brain' ? brainLook().text : MODE_TEXT[m.id]}</p><div class="stats">${stats}</div>${acts ? `<div class="acts">${acts}</div>` : ''}${guideHTML()}`;
+  const form = FORM_MODES.find((f) => f.id === state.mode), look = form && formLook(form);
+  if (form) {
+    const seen = new Set(galaxy.nodes.filter((n) => !n.off).map((n) => n.group)).size;
+    stats = stat(galaxy.shownCount, galaxy.shownCount === 1 ? 'entry' : 'entries') + stat(seen, seen === 1 ? 'topic' : 'topics');
+    acts = `<div class="seg wrap" id="cap-look" title="Step through these (B)">${form.looks.map((l) => `<button data-form="${l.id}" class="${l === look ? 'on' : ''}">${l.name}</button>`).join('')}</div>`;
+  }
+  if (tuner.filtered()) acts += `<button class="pill" data-cap="all" title="Stop filtering">Showing ${galaxy.shownCount.toLocaleString()} of ${entries.length.toLocaleString()} ×</button>`;
+  const html = `<div class="cap-head"><h2>${m.label}</h2><span class="kk">${m.kicker}</span><button class="cap-guide" id="guide-btn" title="How to read this view">?</button></div><p>${m.id === 'web' && galaxy.web3d ? 'Each topic is a ball of its chats and memories. Drag to look around, scroll to move in, click a name to open it.' : m.id === 'brain' ? brainLook().text : form ? look.text : MODE_TEXT[m.id]}</p><div class="stats">${stats}</div>${acts ? `<div class="acts">${acts}</div>` : ''}${guideHTML()}`;
   const wire = () => {
     $$('#cap-dim button', el).forEach((b) => b.addEventListener('click', () => setWeb3D(b.dataset.dim === '3')));
     $$('#cap-brain button', el).forEach((b) => b.addEventListener('click', () => setBrainLook(b.dataset.brain)));
+    $$('#cap-look button', el).forEach((b) => b.addEventListener('click', () => setFormLook(b.dataset.form)));
     $('[data-cap="twin"]', el)?.addEventListener('click', () => showDetail('twin', 'twin'));
     $('[data-cap="replay"]', el)?.addEventListener('click', toggleReplay);
+    $('[data-cap="all"]', el)?.addEventListener('click', () => tuner.clear());
     $('[data-cap="when"]', el)?.addEventListener('click', () => showDetail('when', 'when'));
     $('[data-cap="table"]', el)?.addEventListener('click', () => showDetail('table', { rows: 'topic', cols: 'month' }));
     $('#guide-btn', el)?.addEventListener('click', () => { remember('nexus.guide', guideOn() ? '0' : '1'); renderGuide(); });
@@ -2277,11 +2397,12 @@ function renderCaption(animate = false) {
     el.classList.add('swap');
     clearTimeout(renderCaption.t);
     renderCaption.t = setTimeout(() => { el.innerHTML = html; wire(); el.classList.remove('swap'); }, 280);
-  } else { el.innerHTML = html; wire(); }
+  } else { clearTimeout(renderCaption.t); el.classList.remove('swap'); el.innerHTML = html; wire(); } // a caption still on its way would be out of date
 }
 
 // ------------------------------------------------------------ replay
 function toggleReplay() {
+  explore.close();
   if (galaxy.replayingNow) { galaxy.stopReplay(); return; }
   if (!galaxy.replay(state.mode === 'galaxy' ? 12 : 10)) { toast('Nothing to replay yet.'); return; }
   $('#replay').classList.remove('hidden');
@@ -2441,8 +2562,9 @@ const paletteOpen = () => !$('#palette').classList.contains('hidden');
 function paletteCommands() {
   const graph = galaxy.look === 'graph';
   return [
-    ...MODES.map((m) => ({ group: 'Views', title: `${m.label}`, sub: `${m.kicker} · ${Number(m.n)}`, icon: ICON.mode, keys: String(Number(m.n)), run: () => setMode(m.id) })),
+    ...MODES.map((m) => ({ group: 'Views', title: `${m.label}`, sub: `${m.kicker} · ${Number(m.n) % 10}`, icon: ICON.mode, keys: String(Number(m.n) % 10), run: () => setMode(m.id) })),
     { group: 'Views', title: 'Agents', sub: 'A', stay: true, icon: ICON.mode, run: () => agents.open() },
+    ...explore.TABS.map(([id, name]) => ({ group: 'Views', title: `Explore: ${name}`, sub: id === 'overview' ? 'E' : '', icon: ICON.mode, run: () => explore.open(id) })),
     { group: 'Actions', title: 'Give an agent a task', sub: 'Agents', stay: true, icon: ICON.act, run: () => agents.open('new') },
     { group: 'Actions', title: 'New chat', sub: 'Ctrl+N', icon: ICON.act, run: () => { toggleAssist(true); newChat(); } },
     { group: 'Actions', title: 'New note', sub: 'Ctrl+Shift+N', icon: ICON.act, run: () => newNote() },
@@ -2460,7 +2582,12 @@ function paletteCommands() {
     { group: 'Actions', title: graph ? 'Use the space look' : 'Use the graph look', sub: 'Appearance', icon: ICON.act, run: () => setLook(graph ? 'space' : 'graph') },
     { group: 'Actions', title: galaxy.web3d ? 'Show the Web view flat' : 'Show the Web view in 3D', sub: 'D', icon: ICON.act, run: () => { setMode('web'); setWeb3D(!galaxy.web3d); } },
     ...BRAIN_LOOKS.map((l) => ({ group: 'Actions', title: `Brain look: ${l.name}`, sub: l.id === galaxy.brainLook ? 'in use' : 'B', icon: ICON.act, run: () => { setMode('brain'); setBrainLook(l.id); } })),
+    ...FORM_MODES.flatMap((f) => f.looks.map((l) => ({ group: 'Views', title: `${f.label}: ${l.name}`, sub: state.mode === f.id && formLook(f) === l ? 'in use' : '', icon: ICON.mode, run: () => setFormLook(l.id, f.id) }))),
+    ...tuner.setups().map((s) => ({ group: 'Views', title: `Setup: ${s.name}`, sub: 'saved', icon: ICON.mode, run: () => tuner.use(s) })),
+    { group: 'Actions', title: 'Adjust this view', sub: 'V', icon: ICON.act, run: () => tuner.open() },
     { group: 'Actions', title: 'Import chat history', sub: '', icon: ICON.act, run: () => doImport() },
+    { group: 'Actions', title: 'Back up and restore', sub: 'Settings', icon: ICON.act, run: () => openSettings('backup') },
+    { group: 'Actions', title: 'Take the tour', sub: '', icon: ICON.act, run: () => tour() },
     { group: 'Actions', title: 'Settings', sub: 'Ctrl+,', icon: ICON.act, run: () => openSettings() },
   ];
 }
@@ -2497,6 +2624,10 @@ function renderPalette() {
         },
       });
     }
+  }
+  if (q.length >= 2) {
+    const words = palInput.value.trim();
+    rows.push({ group: 'Ask', title: `Light up everything about “${words}” on the map`, sub: '', icon: ICON.act, run: async () => { const r = await api.resolveShow({ query: words }); if (r.ok) lightEntries(r.ids, r.label); else toast(r.error, { kind: 'error' }); } });
   }
   if (q && !rows.length) rows.push({ group: 'Ask', title: `Ask your brain: “${palInput.value.trim()}”`, sub: 'Enter', icon: ICON.act, run: () => { $('#input').value = palInput.value.trim(); autosize(); send(); } });
   else if (q) rows.push({ group: 'Ask', title: `Ask your brain: “${palInput.value.trim()}”`, sub: '', icon: ICON.act, run: () => { $('#input').value = palInput.value.trim(); autosize(); send(); } });
@@ -2536,9 +2667,10 @@ $('#palette').addEventListener('mousedown', (e) => { if (e.target.id === 'palett
 
 // ------------------------------------------------------------ highlighting entries on the map
 // Charts, tables, topic summaries and your AI can highlight entries: those dots stand out, the rest step back.
-function lightEntries(ids, label, { source = 'search', from = null, to = null, undo = null } = {}) {
-  const count = galaxy.light(ids);
-  state.lit = count ? { label, count, source, from, to, ids: [...ids], undo } : null;
+function lightEntries(ids, label, { source = 'search', from = null, to = null, undo = null, stay = false } = {}) {
+  if (!stay) explore.close();
+  const count = galaxy.light(ids, { around: true });
+  state.lit = count ? { label, count, near: galaxy.litNear, source, from, to, ids: [...ids], undo } : null;
   renderLitBar();
   if (state.detail?.type === 'when') views.renderWhen(detailEl);
   if (!count) toast('Nothing matched on the map.');
@@ -2554,10 +2686,30 @@ function renderLitBar() {
   const bar = $('#litbar');
   const L = state.lit;
   if (!L) { bar.classList.add('hidden'); return; }
-  bar.innerHTML = `<span class="pulse"></span><span class="t">${esc(L.label)}</span><span class="n"><b>${L.count}</b> highlighted</span>${L.undo ? '<button class="pill" data-undo>Undo</button>' : ''}<button class="ghost" data-clear title="Clear (Esc)">${xIcon}</button>`;
+  bar.innerHTML = `<span class="pulse"></span><span class="t">${esc(L.label)}</span><span class="n" title="Bright: a direct match. Dimmer: not a match itself, but linked to one."><b>${L.count}</b> found${L.near ? ` · <b class="near">${L.near}</b> linked to them` : ''}</span>${L.undo ? '<button class="pill" data-undo>Undo</button>' : ''}<button class="ghost" data-clear title="Clear (Esc)">${xIcon}</button>`;
   bar.classList.remove('hidden');
   $('[data-clear]', bar).onclick = clearLight;
   $('[data-undo]', bar)?.addEventListener('click', () => { const u = L.undo; clearLight(); u?.(); });
+}
+
+const tuner = createTuner({
+  $, $$, esc, galaxy, state, toast, remember, recallPref, xIcon, setMode, setFormLook,
+  form: () => { const f = FORM_MODES.find((x) => x.id === state.mode); return f && { id: f.id, look: formLook(f) }; },
+  onChange: (kinds) => {
+    if (kinds != null && kinds !== state.kindMask) { state.kindMask = kinds; galaxy.setKindMask(kinds); $$('#legend button').forEach((b) => b.classList.toggle('off', !((kinds >> Number(b.dataset.k)) & 1))); }
+    document.body.dataset.ink = galaxy.opts.colour || 'topic';
+    $('#legend .ink-key').innerHTML = tuner.key();
+    renderCaption(false);
+  },
+  onToggle: (on) => { if (on) closeDetail(); $('#tune-btn').classList.toggle('on', on); updateInset(); },
+});
+/** A named part of a planned view was pressed. */
+function openPart(t) {
+  if ('open' in t) { tuner.setOpts({ open: t.open }); return; }
+  if (t.topic) { galaxy.setFocus(t.topic); showDetail('cluster', t.topic); return; }
+  if (!t.ids.length) return;
+  lightEntries(t.ids, t.text);
+  showDetail('part', { name: t.text, ids: t.ids });
 }
 
 const views = createViews({
@@ -2566,6 +2718,8 @@ const views = createViews({
   clearLight: () => clearLight(),
   showDetail: (...a) => showDetail(...a),
   closeDetail: () => closeDetail(),
+  only: (ids, name) => { closeDetail(); clearLight(); tuner.only(ids, name); },
+  open: (n) => { galaxy.focusNode(n.id); if (n.kind === 'chat') openChat(n.id); showDetail(n.kind, n.id); },
 });
 
 const agents = createAgents({
@@ -2575,14 +2729,29 @@ const agents = createAgents({
   notes: () => state.brain?.notes || [],
   defaultProvider: () => state.settings?.defaultProvider,
   light: (ids, text) => { closeDetail(); lightEntries(ids, text); },
-  onToggle(open) {
-    galaxy.suspend(open); // nothing to draw while the map is covered
-    tooltip.classList.add('hidden');
-    $('#sb-mode').textContent = open ? 'Agents' : MODES.find((m) => m.id === state.mode)?.label || '';
-    $$('#modes button').forEach((b) => b.classList.toggle('on', !open && b.dataset.mode === state.mode));
-    markRibbon();
-  },
+  onToggle: () => onCover(),
 });
+/** Agents and Explore cover the map: nothing is drawn under them, and no view is marked as showing. */
+function onCover() {
+  const over = document.body.classList.contains('agents-open') ? 'Agents' : explore.isOpen() ? 'Explore' : '';
+  galaxy.suspend(!!over);
+  tooltip.classList.add('hidden');
+  $('#sb-mode').textContent = over || MODES.find((m) => m.id === state.mode)?.label || '';
+  $$('#modes button').forEach((b) => b.classList.toggle('on', !over && b.dataset.mode === state.mode));
+  markRibbon();
+}
+const explore = createExplore({
+  api, $, $$, esc, state, rel, label, clusterName, toast, trunc, plainBody, xIcon, remember, recall: recallPref,
+  showDetail: (type, id) => { if (type === 'chat') openChat(id); showDetail(type, id); },
+  light: (ids, text) => { closeDetail(); lightEntries(ids, text); },
+  onToggle: () => onCover(),
+  refreshed: (t) => { state.tidy = t; renderHome(); },
+  ask: (text) => { toggleAssist(true); const i = $('#input'); i.value = text; i.dispatchEvent(new Event('input', { bubbles: true })); i.focus(); },
+});
+function tour(after) {
+  closeSettings(); closeDetail(); agents.close(); explore.close();
+  startTour({ prepare: (what) => (what === 'pages' ? togglePages(true, { save: false }) : toggleAssist(true, { save: false })), done: after });
+}
 // what these open sits under the Agents screen, so it steps aside first
 $('#titlebar').addEventListener('click', (e) => { if (e.target.closest('#pages-btn, #modes button, #note-btn, #chat-btn, #assist-btn')) agents.close(); }, true);
 
@@ -2599,6 +2768,16 @@ function setBrainLook(id) {
   remember('nexus.brain', galaxy.brainLook);
   document.body.dataset.brain = galaxy.brainLook;
   renderCaption(false);
+}
+
+const formLook = (form) => form.looks.find((l) => l.id === galaxy.looks[form.id]) || form.looks[0];
+function setFormLook(id, mode = state.mode) {
+  if (mode !== state.mode) setMode(mode);
+  galaxy.setLookOf(mode, id);
+  remember('nexus.looks', JSON.stringify(galaxy.looks));
+  if (galaxy.opts.open != null) tuner.setOpts({ open: null });
+  renderCaption(false);
+  tuner.render();
 }
 
 function setLook(look) {
@@ -2648,6 +2827,9 @@ const MODE_GUIDE = {
   threads: [['Place', 'One lane per topic, oldest on the left.'], ['Colour', 'What kind of entry it is, as the key shows.'], ['Size', 'A bigger point holds more.'], ['Lines', 'Each topic in the order it happened.']],
   strata: [['Place', 'Time runs bottom to top, one layer per period. The AIs sit above.'], ['Colour', 'When it was saved, oldest to newest.'], ['Size', 'A bigger point holds more.'], ['Lines', 'Which AI each entry came from.']],
   loop: [['Place', 'Ideas to try in the grid; ones that worked in the circle.'], ['Colour', 'An idea’s status; your brain below by time.'], ['Size', 'The idea you picked is larger.'], ['Lines', 'From an idea back to the entries it came from.']],
+  body: [['Place', 'Each topic has its own part of the body. The look you pick decides which part.'], ['Colour', 'Which topic it belongs to, unless you pick another colour with V.'], ['Particles', 'Bright points are entries; the fine ones around them belong to the same entry.'], LINK_ROW],
+  shapes: [['Place', 'Grouped by what you choose with V: topic, kind, AI, tag, date and more.'], ['Particles', 'Every entry gets the same amount, so fuller means more.'], ['Names', 'Click one to see what is in it.'], LINK_ROW],
+  data: [['Place', 'Read from the axes and names. V changes what they measure.'], ['Particles', 'Every entry gets the same amount, so fuller means more.'], ['Names', 'Click one to see what is in it.'], ['Points', 'Each bright point is one entry. Click it to open it.']],
   rings: [['Place', 'Oldest in the middle, newest at the edge, one slice per topic.'], ['Colour', 'When it was saved, as the key shows.'], ['Size', 'A bigger point holds more.'], ['Lines', 'Each topic growing outward over time.']],
 };
 const guideOn = () => recallPref('nexus.guide') === '1';
@@ -2767,6 +2949,8 @@ async function boot() {
   }).observe($('#mode-caption'));
   document.body.dataset.look = galaxy.look;
   document.body.dataset.brain = galaxy.brainLook;
+  document.body.dataset.ink = galaxy.opts.colour || 'topic';
+  $('#legend .ink-key').innerHTML = tuner.key();
   // in a small window the panels would sit on top of the map, so they start closed there
   const narrowAssist = () => window.innerWidth <= 1240;
   const narrowPages = () => window.innerWidth <= 1000;
@@ -2778,7 +2962,12 @@ async function boot() {
     if (now[0] && !wasNarrow[0]) togglePages(false, { save: false });
     if (now[1] && !wasNarrow[1]) toggleAssist(false, { save: false });
     wasNarrow = now;
+    requestAnimationFrame(updateInset);
   });
+  if (galaxy.blind) {
+    document.body.classList.add('blind');
+    $('#stage').insertAdjacentHTML('beforeend', '<p class="no-3d">The map needs 3D graphics, which this PC isn’t offering right now. Updating the graphics driver usually brings it back. Your notes, chats and Explore still work.</p>');
+  }
   // the first start after the new layout opens on the Web view; after that, wherever you left it
   const fresh = recallPref('nexus.layout') !== '2';
   if (fresh) remember('nexus.layout', '2');
@@ -2787,7 +2976,9 @@ async function boot() {
   renderCounts();
   api.syncStatus().then(renderSyncStatus).catch(() => renderSyncStatus(null));
   renderLiveStatus(state.settings.recordLive);
-  if (how === 'signup') { openSettings('providers'); toast('Next, connect at least one AI: your own subscription or API key.', { kind: 'gold' }); }
-  window.__nexus = { state, galaxy, openSettings, togglePages, toggleAssist, setLook, setWeb3D, setBrainLook, toggleLinks, setDotSize, showDetail, openChat, setMode, toggleReplay, openPalette, selectSeed, reportImport, lightEntries, clearLight, views, agents };
+  if (how === 'signup') tour(() => { openSettings('providers'); toast('Next, connect at least one AI: your own subscription or API key.', { kind: 'gold' }); });
+  api.startNotice().then((n) => { if (n) toast(n.text, { kind: n.kind, sticky: true, action: { label: 'Backups', run: () => openSettings('backup') } }); });
+  setTimeout(() => explore.scan(), 4000); // for "Worth a look"; it takes a moment on a big brain
+  window.__nexus = { state, galaxy, openSettings, togglePages, toggleAssist, setLook, setWeb3D, setBrainLook, setFormLook, tuner, openPart, toggleLinks, setDotSize, showDetail, openChat, setMode, toggleReplay, openPalette, selectSeed, reportImport, lightEntries, clearLight, views, agents, explore, tour };
 }
 boot();

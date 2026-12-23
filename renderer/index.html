@@ -7,6 +7,9 @@
   <title>Nexus</title>
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="agents.css" />
+  <link rel="stylesheet" href="explore.css" />
+  <link rel="stylesheet" href="explore-more.css" />
+  <link rel="stylesheet" href="tuner.css" />
 </head>
 <body>
   <div id="gate" class="hidden"><div class="gate-card"><img src="logo.png" alt="" class="gate-logo" /><div id="gate-body"></div></div><div class="gate-foot">Your account and your brain live only on this PC. Nexus has no servers.</div></div>
@@ -27,6 +30,7 @@
     <!-- ribbon: one icon per place -->
     <nav id="ribbon" aria-label="Go to">
       <button data-rib="graph" title="Graph (G)"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="7" r="2.2"/><circle cx="17.5" cy="6" r="2.2"/><circle cx="12" cy="17.5" r="2.2"/><path d="M8 7.8l2.9 7.8M15.9 7.6l-2.8 8M8.2 6.8l7.1-.6"/></svg></button>
+      <button data-rib="explore" title="Explore (E)"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="7" height="9" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="5" rx="1.6"/><rect x="4" y="15.5" width="7" height="4.5" rx="1.6"/><rect x="13.5" y="11.5" width="6.5" height="8.5" rx="1.6"/></svg></button>
       <button data-rib="search" title="Search (Ctrl+K)"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg></button>
       <button data-rib="agents" title="Agents (A)"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2.4"/><circle cx="12" cy="12" r="6.2"/><path d="M12 3.5v3M12 17.5v3M3.5 12h3M17.5 12h3"/></svg></button>
       <div class="rib-sep"></div>
@@ -85,8 +89,11 @@
     <button data-act="links" class="on" title="Neural links (L)"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="5" cy="17" r="2.4"/><circle cx="19" cy="7" r="2.4"/><path d="M7 15.6C10 13 9 8 16.6 7.2"/><path d="M8 18.4c5 1.6 9-2 10.4-8.6" stroke-dasharray="0.5 3.4" stroke-linecap="round"/></svg></button>
     <button data-act="words" title="Words on the map (W)"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7V5h16v2M12 5v14M9 19h6"/></svg></button>
     <button data-act="pause" title="Pause motion"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" id="pause-ico"><path d="M9 5v14M15 5v14"/></svg></button>
+    <button data-act="tune" id="tune-btn" title="Adjust this view (V)"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button>
     <button data-act="full" title="Full screen"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
       </nav>
+      <section id="explore" class="hidden" aria-label="Explore"></section>
+      <aside id="tuner" class="glass hidden" aria-label="Adjust this view"></aside>
       <aside id="detail" class="panel hidden"></aside>
     </main>
 
@@ -105,6 +112,7 @@
             <button class="pill" id="empty-import">Import chat history</button>
             <button class="pill" id="empty-keys">Set up your AIs</button>
           </div>
+          <div id="home"></div>
         </section>
 
         <section id="thread" class="hidden">
@@ -193,6 +201,7 @@
         <button data-sec="brain">Brain</button>
         <button data-sec="connect">Connect apps</button>
         <button data-sec="data">Import &amp; data</button>
+        <button data-sec="backup">Backup</button>
         <button data-sec="devices">Devices &amp; sync</button>
         <button data-sec="appearance">Appearance</button>
         <button data-sec="profile">Profile</button>

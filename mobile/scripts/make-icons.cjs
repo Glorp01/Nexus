@@ -1,5 +1,5 @@
 // Draws Nexus's Android icons from the same see-through brain as the desktop icon (scripts/icon.html),
-// into android/app/src/main/res: the adaptive launcher icon (foreground + background), round and legacy
+// into android/app/src/main/res: the adaptive launcher icon (foreground, background and the one-colour shape for themed icons), round and legacy
 // icons, the white notification icon and the launch splash; and into src/img, the brain on the
 // phone's welcome screen. Run: npx electron mobile/scripts/make-icons.cjs
 'use strict';
@@ -20,15 +20,16 @@ const PAGE = `
 const picture = async (url) => { const i = new Image(); i.src = url; await i.decode(); return i; };
 const clear = await picture(draw(1024, false));
 const canvas = (W, H) => { const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; return [c, g]; };
-const put = (g, W, H, size, up = 0) => g.drawImage(clear, (W - size) / 2, (H - size) / 2 - up, size, size);
+const put = (g, W, H, size, up = 0, pic = clear) => g.drawImage(pic, (W - size) / 2, (H - size) / 2 - up, size, size);
 const dark = (g, W, H) => { const S = Math.max(W, H), b = g.createRadialGradient(W / 2, H * 0.46, 0, W / 2, H / 2, S * 0.7); b.addColorStop(0, '#141a2e'); b.addColorStop(0.55, '#0a0c15'); b.addColorStop(1, '#050508'); g.fillStyle = b; g.fillRect(0, 0, W, H); };
-window.make = (kind, W, H = W) => {
+window.make = async (kind, W, H = W) => {
   const [c, g] = canvas(W, H), S = Math.min(W, H);
   if (kind === 'fg') put(g, W, H, S * 0.56);                              // inside the part every launcher shows
   if (kind === 'bg') dark(g, W, H);
   if (kind === 'round') { g.beginPath(); g.arc(W / 2, H / 2, S / 2, 0, 7); g.clip(); dark(g, W, H); put(g, W, H, S * 0.74); }
   if (kind === 'splash') { g.fillStyle = '#0b0b0b'; g.fillRect(0, 0, W, H); put(g, W, H, S * 0.4); }
   if (kind === 'mark') put(g, W, H, S);
+  if (kind === 'mono') put(g, W, H, S * 0.5, 0, await picture(await make('stat', 256)));  // the themed icon: Android paints this shape in the wallpaper's colours
   if (kind === 'stat') { // Android tints it: the brain's outline in solid white, with a small web cut out
     const B = 512, [s, q] = canvas(B, B);
     q.drawImage(clear, 16, 16, B - 32, B - 32);
@@ -65,6 +66,7 @@ app.whenReady().then(async () => {
     const px = (dp) => Math.round(dp * k);
     await res(`mipmap-${d}/ic_launcher_foreground.png`, make('fg', px(108)));
     await res(`mipmap-${d}/ic_launcher_background.png`, make('bg', px(108)));
+    await res(`mipmap-${d}/ic_launcher_monochrome.png`, make('mono', px(108)));
     await res(`mipmap-${d}/ic_launcher.png`, run(`draw(${px(48)})`));
     await res(`mipmap-${d}/ic_launcher_round.png`, make('round', px(48)));
     await res(`drawable-${d}/ic_stat_nexus.png`, make('stat', px(24)));

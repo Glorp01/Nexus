@@ -19,19 +19,19 @@ export const BRAIN_LOOKS = [
 
 // ------------------------------------------------------------ helpers
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-function random(seed) {
+export function random(seed) {
   let a = seed >>> 0;
   return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
-const bell = (r) => (r() + r() + r() - 1.5) / 0.75;
+export const bell = (r) => (r() + r() + r() - 1.5) / 0.75;
 const GOLD = Math.PI * (3 - Math.sqrt(5));
-const ease = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-const WHITE = [0.93, 0.94, 0.96];
+export const ease = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+export const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+export const WHITE = [0.93, 0.94, 0.96];
 const bez = (a, b, c, d, t, o) => { const u = 1 - t, p = u * u * u, q = 3 * u * u * t, r = 3 * u * t * t, s = t * t * t; return o.set(a.x * p + b.x * q + c.x * r + d.x * s, a.y * p + b.y * q + c.y * r + d.y * s, a.z * p + b.z * q + c.z * r + d.z * s); };
 
 /** A path as evenly spaced points: at(distance) gives the place that far along it. */
-class Path {
+export class Path {
   constructor(pts) { this.p = pts; this.d = [0]; for (let i = 1; i < pts.length; i++) this.d.push(this.d[i - 1] + pts[i].distanceTo(pts[i - 1])); this.len = this.d[this.d.length - 1]; }
   static curve(a, b, c, d, n = 28) { const p = []; for (let i = 0; i <= n; i++) p.push(bez(a, b, c, d, i / n, V())); return new Path(p); }
   at(s, o = V()) { let i = 1; while (i < this.d.length - 1 && this.d[i] < s) i++; const k = (s - this.d[i - 1]) / Math.max(this.d[i] - this.d[i - 1], 1e-6); return o.lerpVectors(this.p[i - 1], this.p[i], Math.min(1, Math.max(0, k))); }
@@ -120,9 +120,9 @@ varying float vA;
 varying vec3 vC;
 void main() { gl_FragColor = vec4(uInk * vC * vA, 1.); }`;
 
-const sharedUniforms = () => ({ uPR: { value: 1 }, uFade: { value: 0 }, uFocus: { value: -1 }, uStep: { value: 1 }, uPulse: { value: 1 }, uReach: { value: 60 }, uFrom: { value: V() }, uSway: { value: new THREE.Vector4(0, 0, 1, 0) } });
+export const sharedUniforms = () => ({ uPR: { value: 1 }, uFade: { value: 0 }, uFocus: { value: -1 }, uStep: { value: 1 }, uPulse: { value: 1 }, uReach: { value: 60 }, uFrom: { value: V() }, uSway: { value: new THREE.Vector4(0, 0, 1, 0) } });
 
-class Cloud {
+export class Cloud {
   constructor() { this.p = []; this.n = []; this.c = []; this.l = []; this.f = []; }
   add(p, c, { tone = 0.5, g = -9, seed = 0.5, size = 0.1, n = null, s = 0, path = -1 } = {}) {
     this.p.push(p.x, p.y, p.z);
@@ -203,7 +203,7 @@ function tube(at, sides = 18, rows = 40) {
   }
   return { pos, idx };
 }
-const unpack = (b64) => { const t = atob(b64), u = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) u[i] = t.charCodeAt(i); return new DataView(u.buffer); };
+export const unpack = (b64) => { const t = atob(b64), u = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) u[i] = t.charCodeAt(i); return new DataView(u.buffer); };
 
 /** Builds the brain once, turned a little to one side on its neck, the way a portrait sits. */
 function makeBrain(neck, size = 0.97, turn = 0.86) {
@@ -245,7 +245,7 @@ function makeBrain(neck, size = 0.97, turn = 0.86) {
 }
 
 /** Shares the brain out between the topics: one patch on each side for each of them, with wavy, mingling edges. */
-function brainAtlas(B, counts) {
+export function brainAtlas(B, counts) {
   const live = filled(counts), who = [...counts.keys()].filter((k) => live[k]), want = counts.map((c) => 3 + Math.sqrt(c)), rnd = random(31);
   const P = B.spots.slice(0, 1400), sites = [], halves = who.length > 14 ? 1 : 2, order = who.slice().sort((a, b) => want[b] - want[a] || a - b);
   for (let h = 0; h < halves; h++) order.forEach((k) => {
@@ -337,7 +337,7 @@ function glassMeshes(B, A, rgb, u) {
 // ------------------------------------------------------------ the looks
 const isTalk = (n) => n.kind === 'chat';
 /** Deals out n places along several paths, evenly, nearest the start first. */
-function along(paths, n, from = 0.06) {
+export function along(paths, n, from = 0.06) {
   const total = paths.reduce((t, p) => t + p.len, 0) || 1, out = [];
   let k = 0, acc = 0;
   for (const p of paths) {
@@ -347,11 +347,11 @@ function along(paths, n, from = 0.06) {
   }
   return out.sort((a, b) => a.far - b.far);
 }
-const newest = (a, b) => b.t - a.t;
+export const newest = (a, b) => b.t - a.t;
 /** Where the spine of the Nerves look is at a height. */
 const spineX = (y) => V(0, y, -4.6 + 2.6 * Math.sin((4 - y) * 0.085) - 0.02 * (4 - y));
 /** Which topics get a place: the ones with something in them, or all of them while the brain is empty. */
-const filled = (counts) => { const some = counts.some((c) => c > 0); return counts.map((c) => !some || c > 0); };
+export const filled = (counts) => { const some = counts.some((c) => c > 0); return counts.map((c) => !some || c > 0); };
 
 const LOOKS = {
   // ---------------------------------------------------------- brain, spine and nerves
@@ -702,6 +702,7 @@ export class BrainLooks {
     body.u = u; body.shown = 0;
     body.free = () => body.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
     const { dots, glow, lines, glass, ...rest } = p;
+    rest.dots = { p: dots.p, c: dots.c, l: dots.l }; // where the desktop's grain gathers on its way in
     rest.size *= THREE.MathUtils.clamp((700 / Math.max(1, ctx.nodes.length)) ** 0.2, 1, 1.6); // few entries: slightly larger points
     return { ...rest, id, body };
   }

@@ -174,12 +174,12 @@ export function createViews(ctx) {
     const gapC = 2;
     const CH = 7 * (cell + gapC) + 16;
     const cal = el('svg', { width, height: CH, viewBox: `0 0 ${width} ${CH}`, class: 'cal' });
-    let lastMonth = -1;
+    let lastMonth = -1, lastX = -99;
     for (let w = 0; w < weeks; w++) {
       const ws = startWeek + w * 7 * DAY;
       const x = 26 + w * (cell + gapC);
       const m = new Date(ws + 3 * DAY).getMonth();
-      if (m !== lastMonth) { el('text', { x, y: 9, class: 'ax' }, cal).textContent = new Date(ws + 3 * DAY).toLocaleDateString(undefined, { month: 'short' }); lastMonth = m; }
+      if (m !== lastMonth && x - lastX >= 26) { el('text', { x, y: 9, class: 'ax' }, cal).textContent = new Date(ws + 3 * DAY).toLocaleDateString(undefined, { month: 'short' }); lastMonth = m; lastX = x; }
       for (let d = 0; d < 7; d++) {
         const day = dayStart(ws + d * DAY + 3600e3 * 3);
         if (day > end) continue;
@@ -362,8 +362,31 @@ export function createViews(ctx) {
     return svg;
   }
 
+  // ------------------------------------------------------------------ one named part of a view: what is in it
+  function renderPart(root, { name, ids }) {
+    const want = new Set(ids), list = nodes().filter((n) => want.has(n.id)).sort((a, b) => b.t - a.t);
+    if (!list.length) return ctx.closeDetail();
+    const tally = (f) => [...list.reduce((m, n) => m.set(f(n), (m.get(f(n)) || 0) + 1), new Map())].sort((a, b) => b[1] - a[1]);
+    const bars = (rows, color) => `<div class="pt-bars">${rows.slice(0, 6).map(([k, v]) => `<span>${esc(color ? KIND_LABEL[k] : topicName(k))}</span><i><b style="width:${(v / rows[0][1]) * 100}%;background:${color ? KIND_COLOR[k] : topicHex(k)}"></b></i><em>${v}</em>`).join('')}</div>`;
+    const out = new Map(); let inside = 0;
+    for (const n of list) { const c = galaxy.connectionsOf(n.id); for (const m of [...c.linked, ...c.related.map((r) => r.node)]) if (want.has(m.id)) inside++; else out.set(m.group, (out.get(m.group) || 0) + 1); }
+    const recalls = list.reduce((s, n) => s + (n.item.recalls || 0), 0), text = (n) => n.item.title || n.item.text || 'Untitled';
+    root.innerHTML = `<div class="panel-head"><div class="d-kicker">Part of this view · ${list.length.toLocaleString()} ${list.length === 1 ? 'entry' : 'entries'}</div><button class="ghost" data-x>${ctx.xIcon}</button></div>
+      <div class="d-body"><div class="d-title">${esc(name)}</div>
+      <dl class="d-grid"><dt>Saved</dt><dd>${esc(list.length > 1 ? `${fmtDay(list[list.length - 1].t)} to ${fmtDay(list[0].t)}` : fmtDay(list[0].t))}</dd><dt>Recalled</dt><dd>${recalls.toLocaleString()} times</dd><dt>Connections</dt><dd>${(inside / 2).toLocaleString()} inside, ${[...out.values()].reduce((s, v) => s + v, 0).toLocaleString()} to the rest</dd></dl>
+      <div class="d-actions"><button class="pill primary" data-only>Show only these</button></div>
+      <div class="d-section">Kinds</div>${bars(tally((n) => n.kindKey), true)}
+      <div class="d-section">Topics</div>${bars(tally((n) => n.group))}
+      ${out.size ? `<div class="d-section">Connected to</div>${bars([...out].sort((a, b) => b[1] - a[1]))}` : ''}
+      <div class="d-section">Entries${list.length > 80 ? ', newest 80' : ''}</div><div class="d-list">${list.slice(0, 80).map((n, i) => `<div class="item" data-i="${i}"><div class="t">${esc(text(n).slice(0, 160))}</div><div class="m"><span class="dot" style="background:${KIND_COLOR[n.kindKey]}"></span>${esc(fmtDay(n.t))}</div></div>`).join('')}</div></div>`;
+    $('[data-x]', root).onclick = () => { ctx.closeDetail(); clearLight(); };
+    $('[data-only]', root).onclick = () => ctx.only(ids, name);
+    $$('[data-i]', root).forEach((b) => { b.onclick = () => ctx.open(list[+b.dataset.i]); });
+  }
+
   return {
     renderWhen,
+    renderPart,
     renderTable,
     tableSpec: () => ({ ...T }),
   };

@@ -1,7 +1,7 @@
 'use strict';
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
-const EVENTS = new Set(['chat:start', 'chat:delta', 'chat:all', 'brain:changed', 'distill:status', 'import:progress', 'toast', 'settings:changed', 'note:open', 'app:command', 'record:status', 'app:actions', 'sync:status', 'sync:paired', 'agents:changed', 'agents:open', 'update:status']);
+const EVENTS = new Set(['chat:start', 'chat:delta', 'chat:all', 'brain:changed', 'distill:status', 'import:progress', 'toast', 'settings:changed', 'note:open', 'app:command', 'record:status', 'app:actions', 'sync:status', 'sync:paired', 'agents:changed', 'agents:open', 'update:status', 'tidy:progress']);
 const call = (ch) => (arg) => ipcRenderer.invoke(ch, arg);
 
 contextBridge.exposeInMainWorld('nexus', {
@@ -51,6 +51,11 @@ contextBridge.exposeInMainWorld('nexus', {
   connectGeminiCli: call('connect:geminiCli'),
   copyBrief: call('brief:copy'),
   copy: call('clipboard:write'),
+  backup: Object.fromEntries(['status', 'now', 'set', 'pick', 'inspect', 'restore', 'openFolder'].map((n) => [n, call(`backup:${n}`)])),
+  tidy: Object.fromEntries(['scan', 'merge', 'forget', 'dismiss', 'ai'].map((n) => [n, call(`tidy:${n}`)])),
+  review: Object.fromEntries(['due', 'grade'].map((n) => [n, call(`review:${n}`)])),
+  boards: Object.fromEntries(['save', 'remove'].map((n) => [n, call(`boards:${n}`)])),
+  startNotice: call('app:startNotice'),
   openDataFolder: call('data:openFolder'),
   exportBrain: call('data:export'),
   toggleFullscreen: call('app:fullscreen'),

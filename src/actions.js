@@ -6,7 +6,7 @@
 
 const { BM25, jaccard } = require('./search');
 
-const VIEWS = ['galaxy', 'brain', 'threads', 'strata', 'loop', 'rings', 'when', 'table'];
+const VIEWS = ['web', 'galaxy', 'brain', 'threads', 'strata', 'loop', 'rings', 'body', 'shapes', 'data', 'when', 'table', 'overview', 'charts', 'landscape', 'connections', 'calculate', 'board', 'review', 'cards', 'journal', 'flow', 'tidy'];
 const ROWS = ['topic', 'kind', 'ai'];
 const COLS = ['month', 'week', 'weekday', 'hour', 'kind', 'ai', 'topic'];
 const FORMS = ['dots', 'heat', 'waves'];
@@ -26,7 +26,7 @@ function actionPrompt(store, userName) {
 <nexus-action>{"do": "show", "query": "rover wiring", "from": "2026-09-01", "to": "2026-10-31"}</nexus-action>
 Actions:
 - show: light matching entries on the map. Any of: "query" (words to match), "topic" (a topic name), "kind" (fact, idea, question, decision, plan, dead_end, conversation or note), "from"/"to" (YYYY-MM-DD).
-- open: open a view. "view": galaxy, brain, threads, strata, loop, rings (a year wheel), when (activity charts) or table.
+- open: open a view. "view": web, galaxy, brain, threads, strata, loop, rings (a year wheel), body (a human figure made of their entries), shapes (clusters, sphere, wheel, tree, treemap, timeline), data (charts made of entries), when (activity charts), table, overview (totals and growth), landscape (topics as 3D hills), connections (key memories, gaps, paths between two), calculate (counts and charts from a typed question), charts (topics over time, pace, trending words), board (a whiteboard), review (go over memories so they stick), cards, journal (day by day), flow (which AI each memory came through) or tidy (memories that repeat, disagree or are out of date).
 - table: build a table. "rows": topic, kind or ai; "cols": month, week, weekday, hour, kind, ai or topic; optional "form": dots, heat or waves.
 - fix: correct a memory. "match": words from the memory as it reads now; "text": the corrected memory. Its earlier wording stays in its history.
 - merge: two topics are really one. "from": the topic to fold in; "into": the topic to keep.
@@ -246,4 +246,4 @@ function undo(store, id) {
   return { ok: true };
 }
 
-module.exports = { actionPrompt, extractActionBlocks, runActions, resolveShow, undo, findCluster };
+module.exports = { actionPrompt, extractActionBlocks, runActions, resolveShow, undo, keepUndo, findCluster };

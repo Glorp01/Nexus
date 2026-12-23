@@ -75,4 +75,4 @@ function deleteImages(brainDir, files) {
 /** Note text for the AIs: image links become a short tag (optionally with the file's path). */
 const noteText = (body, brainDir = null) => plainNoteText(body, brainDir ? (file) => imagePath(brainDir, file) : null);
 
-module.exports = { saveImage, loadImage, imagePath, deleteImages, noteImages, noteText, urlFor, sniff, MIME, FILE_RE };
+module.exports = { imageDir, saveImage, loadImage, imagePath, deleteImages, noteImages, noteText, urlFor, sniff, MIME, FILE_RE };

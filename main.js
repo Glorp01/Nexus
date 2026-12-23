@@ -35,6 +35,10 @@ const { Hub, localAddresses } = require('./src/hub');
 const turns = require('./src/turns');
 const phonesync = require('./src/phonesync');
 const phonework = require('./src/phonework');
+const { Backups, readBackup, applyPending, setAsideDamaged } = require('./src/backup');
+const tidy = require('./src/tidy');
+const review = require('./src/review');
+const boards = require('./src/boards');
 
 // Attached images are served to the page as nexus-img://i/<file> (from brain/images only).
 protocol.registerSchemesAsPrivileged([{ scheme: 'nexus-img', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
@@ -46,6 +50,8 @@ if (!CAPTURE && !app.requestSingleInstanceLock()) app.quit();
 
 let win = null;
 let store = null;
+let backups = null;
+let startNotice = null; // one thing to say once the window is open, such as a finished restore
 let hub = null; // the sync hub your phone connects to (see "Devices & sync")
 
 // ---------------------------------------------------------------- settings
@@ -69,6 +75,8 @@ function defaultSettings() {
     account: null,
     devices: [],
     sync: { on: true, port: L.DEFAULT_PORT },
+    // auto: a daily copy on this PC. drive: also copy each one into `folder`, which the person picks
+    backup: { auto: true, drive: false, folder: null },
   };
 }
 
@@ -83,6 +91,7 @@ function loadSettings() {
     recordLive: { ...d.recordLive, ...(s.recordLive || {}), sources: { ...d.recordLive.sources, ...(s.recordLive?.sources || {}) } },
     devices: Array.isArray(s.devices) ? s.devices : [],
     sync: { ...d.sync, ...(s.sync || {}) },
+    backup: { ...d.backup, ...(s.backup || {}) },
   };
 }
 
@@ -247,6 +256,18 @@ function tellPhonesAboutAgents(id) {
 }
 
 const clean = (m) => String(m || '').trim().replace(/[^\w.:/-]/g, ''); // a model name fit for a command line
+
+/** The daily backup. A drive that can't be reached is said once, not every hour. */
+async function autoBackup() {
+  const before = backups.state.driveError;
+  try {
+    const s = await backups.runIfDue();
+    if (s?.driveError && s.driveError !== before) toast(`Your backup is on this PC, but not on your drive: ${s.driveError}`, 'error');
+  } catch (err) {
+    console.error('backup failed:', err.message);
+    if (/couldn't be read|ENOSPC|EACCES|EPERM/.test(err.message) && !autoBackup.told) { autoBackup.told = true; toast(`Today's backup didn't work: ${err.message}`, 'error'); }
+  }
+}
 
 function brainLLM() {
   const b = settings.brain;
@@ -1783,6 +1804,71 @@ function wireIPC() {
   });
   handle('clipboard:write', (_, text) => { clipboard.writeText(String(text)); return true; });
 
+  // ---- backups (this PC only: none of these are in REMOTE_OK)
+  const backupTry = async (fn) => { try { return { ok: true, ...(await fn()) }; } catch (err) { return { ok: false, error: err.message }; } };
+  handle('backup:status', () => backups.status());
+  handle('backup:now', () => backupTry(() => { store.save(); return backups.run({ force: true }); }));
+  handle('backup:set', (_, { auto, drive, pick } = {}) => backupTry(async () => {
+    const b = settings.backup;
+    if (typeof auto === 'boolean') b.auto = auto;
+    if (pick || (drive === true && !b.folder)) {
+      const r = await dialog.showOpenDialog(win, { title: 'Where should backups be copied? Pick a folder that syncs to your drive, or one on another disk', defaultPath: b.folder || process.env.OneDrive || os.homedir(), properties: ['openDirectory', 'createDirectory'] });
+      if (r.canceled) return backups.status();
+      const inside = path.relative(app.getPath('userData'), r.filePaths[0]);
+      if (!inside.startsWith('..') && !path.isAbsolute(inside)) throw new Error('That folder is inside Nexus\'s own data. Pick one on your drive instead.');
+      b.folder = r.filePaths[0];
+      b.drive = true;
+    } else if (typeof drive === 'boolean') b.drive = drive;
+    saveSettings();
+    return b.drive && (drive || pick) ? backups.run() : backups.status();
+  }));
+  let pickedBackup = null; // a file chosen in the dialog; the page only ever names listed ones
+  const backupFile = (ref) => (ref?.where === 'file' ? pickedBackup : backups.pathOf(ref || {}));
+  handle('backup:pick', async () => {
+    const r = await dialog.showOpenDialog(win, { title: 'Choose a Nexus backup', defaultPath: backups.driveDir || undefined, properties: ['openFile'], filters: [{ name: 'Nexus backups', extensions: ['gz'] }] });
+    if (r.canceled) return { ok: false, canceled: true };
+    pickedBackup = r.filePaths[0];
+    return backupTry(async () => ({ name: path.basename(pickedBackup), where: 'file', info: (await readBackup(pickedBackup)).info }));
+  });
+  handle('backup:inspect', (_, ref) => backupTry(async () => {
+    const file = backupFile(ref);
+    if (!file) throw new Error('That backup is no longer there.');
+    return { info: (await readBackup(file)).info };
+  }));
+  handle('backup:restore', (_, ref) => backupTry(async () => {
+    const file = backupFile(ref);
+    if (!file) throw new Error('That backup is no longer there.');
+    store.save();
+    const info = await backups.stage(file);
+    setTimeout(() => { app.relaunch(); quitting = true; app.quit(); }, 400);
+    return { info };
+  }));
+  handle('backup:openFolder', (_, where) => shell.openPath((where === 'drive' && backups.driveDir) || backups.dir));
+  handle('app:startNotice', () => { const n = startNotice; startNotice = null; return n; });
+
+  // ---- tidy up: repeats, disagreements and out-of-date memories
+  const tidied = (r) => { if (r.ok) emit('brain:changed', { reason: 'tidy' }); return r; };
+  handle('tidy:scan', () => { const llm = brainLLM(); return { ...tidy.findIssues(store), ai: llm ? { label: llm.label, requests: tidy.aiBatches(store).length } : null }; });
+  handle('tidy:merge', (_, { keep, ids } = {}) => tidied(tidy.merge(store, String(keep), Array.isArray(ids) ? ids.map(String) : [])));
+  handle('tidy:forget', (_, id) => tidied(tidy.forget(store, String(id))));
+  handle('tidy:dismiss', (_, key) => tidied(tidy.dismiss(store, key)));
+  let tidyBusy = false;
+  handle('tidy:ai', async () => {
+    const llm = brainLLM();
+    if (!llm) return { ok: false, error: 'Set up an AI first (subscription or API key).' };
+    if (tidyBusy) return { ok: false, error: 'It is already checking.' };
+    tidyBusy = true;
+    try { return { ok: true, found: await tidy.aiCheck(store, llm.call, { by: llm.label.split(' · ')[0], onProgress: (i, n) => emit('tidy:progress', { i, n }) }) }; }
+    catch (err) { return { ok: false, error: friendlyError(err) }; }
+    finally { tidyBusy = false; }
+  });
+
+  // ---- review and boards (neither changes a memory, so nothing else needs telling)
+  handle('review:due', () => review.dueNow(store));
+  handle('review:grade', (_, { id, how } = {}) => review.grade(store, String(id), String(how)));
+  handle('boards:save', (_, b) => boards.save(store, b));
+  handle('boards:remove', (_, id) => boards.remove(store, String(id)));
+
   handle('data:openFolder', () => shell.openPath(store.dir));
   handle('data:export', async () => {
     const r = await dialog.showSaveDialog(win, { title: 'Export your Nexus brain', defaultPath: `nexus-brain-${new Date().toISOString().slice(0, 10)}.json` });
@@ -1916,7 +2002,16 @@ app.whenReady().then(async () => {
   nativeTheme.themeSource = 'dark';
   loadSettings();
   await loadKeys();
+  try {
+    const at = applyPending(process.env.NEXUS_DATA_DIR);
+    if (at) startNotice = { kind: 'gold', text: `Your brain is back to how it was on ${new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}. A copy of how it was before is in Settings, Backup.` };
+    else if (setAsideDamaged(process.env.NEXUS_DATA_DIR)) startNotice = { kind: 'error', text: 'Your brain file couldn\'t be read, so Nexus kept it aside and started empty. Put a backup back in Settings, Backup.' };
+  } catch (err) {
+    dialog.showErrorBox('Nexus couldn\'t finish restoring your backup', `${err.message}\n\nNothing was lost. Close anything that might be using the Nexus folder, then open Nexus again.`);
+    return app.exit(1);
+  }
   store = new BrainStore(process.env.NEXUS_DATA_DIR);
+  backups = new Backups({ store, dir: path.join(app.getPath('userData'), 'backups'), settings: () => settings.backup });
   store.meta.prevSeenAt = store.meta.lastSeenAt || null;
   store.meta.lastSeenAt = Date.now();
   store.save();
@@ -1954,6 +2049,7 @@ app.whenReady().then(async () => {
   setTimeout(checkReminders, 3000);
   if (!CAPTURE) { setTimeout(checkForUpdates, 20000); setInterval(checkForUpdates, 6 * 3600e3); }
   setInterval(checkReminders, 20000);
+  if (!CAPTURE) { setTimeout(autoBackup, 90000); setInterval(autoBackup, 3600e3); }
   scheduleDistill(5000);
   scheduleAsks(9000); // once it's known which AIs are ready
   buildTray();

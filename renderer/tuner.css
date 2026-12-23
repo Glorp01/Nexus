@@ -1,0 +1,48 @@
+/* Adjust this view (tuner.js), and what the map says about what you point at or search for */
+#tuner { position: absolute; right: 14px; bottom: 54px; z-index: 11; width: 262px; max-height: calc(100% - 68px); display: flex; flex-direction: column; border: 1px solid var(--line-2); border-radius: 12px; font-size: 11.5px; color: #cfcfcb; animation: fade 0.16s; }
+#tuner.hidden { display: none; }
+.tu-head { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 10px 10px 8px 14px; }
+.tu-head b { font: 600 13px/1 var(--display); color: #f2f2ef; }
+.tu-body { overflow-y: auto; padding: 0 14px 14px; }
+.tu-body h4 { display: flex; justify-content: space-between; margin: 14px 0 6px; font: 600 11.5px/1.4 var(--display); color: #f2f2ef; }
+.tu-body h4:first-child { margin-top: 2px; }
+.tu-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 30px; }
+.tu-row > span { flex: none; color: #a3a3a0; }
+.tu-row .field { width: 136px; height: 26px; border-radius: 7px; font-size: 11.5px; }
+.tu-row .seg button { height: 20px; padding: 0 8px; font-size: 10.5px; }
+.tu-row input[type="range"] { width: 136px; height: 18px; accent-color: #dcdcd8; cursor: pointer; }
+.tu-dates { display: flex; align-items: center; gap: 6px; }
+.tu-dates .field { flex: 1; min-width: 0; height: 26px; padding: 0 6px; border-radius: 7px; font-size: 10.5px; color-scheme: dark; }
+.tu-dates i { font-style: normal; color: #7f7f7c; }
+.tu-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 6px; }
+.tu-chips button { padding: 3px 8px; border: 0; border-radius: 6px; background: var(--m-on); color: #e6e6e2; font: inherit; font-size: 10.5px; }
+.tu-link { padding: 0; border: 0; background: none; color: #a3a3a0; font: inherit; font-size: 11px; font-weight: 400; text-decoration: underline; text-underline-offset: 3px; }
+.tu-link:hover { color: #fff; }
+.tu-saved { display: flex; align-items: center; }
+.tu-saved > button:first-child { flex: 1; min-width: 0; height: 28px; padding: 0 9px; border: 0; border-radius: 7px; background: none; color: #dededb; font: inherit; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tu-saved > button:first-child:hover { background: var(--m-raise); color: #fff; }
+.tu-save { display: flex; gap: 6px; margin: 4px 0 12px; }
+.tu-save .field { flex: 1; min-width: 0; height: 28px; border-radius: 7px; font-size: 11.5px; }
+#tuner button:focus-visible, #tuner .field:focus-visible, #tuner input:focus-visible { outline: 1.5px solid rgba(255, 255, 255, 0.55); outline-offset: 1px; }
+body.names-off #labels, .blind #labels, .blind #controls, .blind #legend { display: none; }
+.no-3d { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); width: min(420px, 80%); margin: 0; text-align: center; font-size: 13px; line-height: 1.6; color: #a6a6ae; }
+[data-cap="all"] { pointer-events: auto; white-space: nowrap; }
+#mode-caption .acts { flex-wrap: wrap; }
+
+#legend .ink-key { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: #a6a6ae; }
+#legend .ink-key i { width: 7px; height: 7px; border-radius: 50%; }
+#legend .ink-key i:not(:first-child) { margin-left: 8px; }
+#legend .ink-key i.ramp { width: 74px; height: 5px; margin: 0; border-radius: 3px; background: linear-gradient(90deg, rgb(41, 87, 242), rgb(158, 92, 242), rgb(255, 184, 77)); }
+body:not(.planned) #legend .ink-key { display: none; }
+#litbar .n b.near { opacity: 0.6; }
+#litbar { left: max(calc(50% + var(--inset, 0px) / 2), min(540px, 60%)); }
+
+#tooltip .tm { margin-top: 5px; color: #8b8b88; font-size: 10.5px; }
+#tooltip .tn { margin-top: 3px; color: #a4a4a0; font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pt-bars { display: grid; grid-template-columns: minmax(0, 92px) 1fr auto; align-items: center; gap: 6px 10px; margin-top: 8px; font-size: 11.5px; color: #cfcfcb; }
+.pt-bars span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pt-bars i { height: 6px; }
+.pt-bars b { display: block; height: 100%; min-width: 2px; border-radius: 2px; }
+.pt-bars em { font-style: normal; font-variant-numeric: tabular-nums; color: #a3a3a0; }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }

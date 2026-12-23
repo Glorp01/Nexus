@@ -42,6 +42,27 @@ Everything stays on your own computer. There is no Nexus account and no Nexus se
   the window. Your old chats land on the map straight away, and Nexus distills them into memories.
 - **See your brain.** The same entries fly between several views: a linked graph, a galaxy of
   topics, a 3D brain, timelines and more. Search everything with `Ctrl+K`.
+- **A body made of your memories.** *Body* draws a person out of particles: your newest memories glow
+  in the brain, notes sit on the spine and every topic runs along its own nerves. Look at the
+  skeleton, spine, nerves or brain alone.
+- **Shapes and living charts.** *Shapes* arranges the same entries as clusters, a sphere, a wheel, a
+  tree, a treemap, a timeline and more. *Data* turns them into 14 charts, from an activity clock to
+  a stream of topics, where every particle belongs to a real entry. Press `V` to change grouping,
+  colours, axes, dates, glow and motion, and save setups you like.
+- **Explore it as pages.** Press `E` for an overview of what your brain holds and how it grew, cards
+  you can filter, a day-by-day journal, and a picture of which AI each memory came through.
+- **See the numbers.** *Charts* shows how your attention moved between topics, your pace with an
+  estimate of where it's heading, words on the rise, and which memories your AIs really use.
+  *Calculate* answers things like "decisions by month", and you can keep answers on a dashboard.
+- **Walk your landscape.** Your topics as glowing hills that grow as you play back time.
+- **Find connections.** Your key memories, gaps between topics, and the path between any two things.
+- **Arrange and remember.** Lay memories out on a *Board*, or let *Review* bring them back before
+  they fade.
+- **Keep it tidy.** *Explore → Tidy up* finds memories that repeat each other, disagree or have gone
+  out of date. You decide what to merge, keep or forget, and nothing changes until you do.
+- **Backups.** Nexus saves a copy of your brain on your PC every day. If you want, it also copies each
+  one to a folder on your drive (Google Drive, OneDrive, Dropbox or an external disk). Turn either on
+  or off, or go back to an earlier copy, in *Settings → Backup*.
 - **Notes and reminders.** Write notes in Markdown, attach images, and set reminders that show up
   as Windows notifications. Ask any AI to "save a note" or "remind me tomorrow at 9".
 - **Agents.** Give an AI a task in a folder and watch it work, step by step, approving what it
@@ -52,7 +73,21 @@ Everything stays on your own computer. There is no Nexus account and no Nexus se
 
 ![Creating your Nexus account on first launch](screenshots/signup.png)
 
+![The Body view: a skeleton in which every topic owns some of the bones](screenshots/body.png)
+
+![Shapes: every entry on one globe, with a region for each topic](screenshots/shapes.png)
+
+![Data: topics as a stream through time, made of the entries themselves](screenshots/data.png)
+
 ![The Galaxy view: topics as constellations](screenshots/galaxy.png)
+
+![Explore: what your brain holds, how it grew and which questions are still open](screenshots/explore.png)
+
+![Landscape: every topic is a hill, and every light on it is a memory](screenshots/landscape.png)
+
+![Charts: topics over time, your pace, and words on the move](screenshots/charts.png)
+
+![Tidy up: memories that disagree, side by side, with a button to keep the right one](screenshots/tidy.png)
 
 ![Settings → Updates: check for and install new versions from inside the app](screenshots/updates.png)
 
@@ -77,6 +112,8 @@ iOS app.
 
 - Your brain lives in `%APPDATA%\Nexus` on your PC. **Settings → Import & data** can open that
   folder or export everything.
+- Backups hold your memories, chats, notes, topics and images, never your API keys or sign-in. The
+  copies on your drive are not encrypted, so keep them in a folder only you can open.
 - Nexus only sends text to the AI you chose to talk to, through that company's own app or API.
 - API keys are encrypted with Windows DPAPI and never leave your PC.
 - The phone link uses a fresh key exchange per connection (ECDH P-256, AES-256-GCM); your password

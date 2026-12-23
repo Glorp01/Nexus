@@ -20,7 +20,7 @@ const textOf = (n) => {
   return it.text || '';
 };
 
-function wordsOf(n) {
+export function wordsOf(n) {
   const out = new Map();
   for (const word of textOf(n).toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}'’+#-]{2,}/gu) || []) {
     const raw = word.replace(/['’].*$|-+$/u, ''); // "user's" is "user"
@@ -115,6 +115,7 @@ attribute vec3 iColB;
 attribute vec4 iLook;  // dotted (0/1), resting glow, signal strength, seed
 attribute vec4 iEnds;  // topic a, topic b, entry a, entry b
 attribute vec4 iMeta;  // replay date, born, kind a, kind b
+attribute vec2 iLit;   // how much this link belongs to the lit selection, and its glow while it does
 uniform vec2 uRes;
 uniform float uPx;
 uniform float uTime;
@@ -171,9 +172,9 @@ void main() {
   float age = smoothstep(2., 3.2, uTime - iMeta.y);
   float rv = iMeta.x >= 0. ? clamp((uReveal - iMeta.x) / .012, 0., 1.) : 1.;
   float kinds = bit(uKindMask, iMeta.z) * bit(uKindMask, iMeta.w);
-  float all = uFade * age * rv * kinds * room * mix(1., .18, uLit);
+  float all = uFade * age * rv * kinds * room * mix(1., mix(.18, 1.25, iLit.x), uLit);
   float rest = far * foc * mix(1., .22, uHush);
-  vA = all * (on ? mix(iLook.y, .62, uHush) : iLook.y * rest);
+  vA = all * (on ? mix(iLook.y, .62, uHush) : max(iLook.y, iLit.y * step(.01, iLit.x) * uLit) * rest);
   vSignal = all * (on ? mix(iLook.z, 1., uHush) : iLook.z * rest);
 }`;
 
@@ -248,7 +249,7 @@ export function linkGeometry(items) {
   const xyz = (v) => [v.x, v.y, v.z];
   put('iA', 3, (l) => xyz(l.a)); put('iB', 3, (l) => xyz(l.b)); put('iC', 3, (l) => xyz(l.c));
   put('iColA', 3, (l) => l.colA); put('iColB', 3, (l) => l.colB);
-  put('iLook', 4, (l) => l.look); put('iEnds', 4, (l) => l.ends); put('iMeta', 4, (l) => l.meta);
+  put('iLook', 4, (l) => l.look); put('iEnds', 4, (l) => l.ends); put('iMeta', 4, (l) => l.meta); put('iLit', 2, (l) => l.lit || [0, 0]);
   g.instanceCount = items.length;
   return g;
 }
