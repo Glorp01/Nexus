@@ -47,8 +47,11 @@ const MODE_CFG = {
 // The "graph" look: flat black, crisp dots, grey lines, no black hole or Milky Way.
 const GRAPH_DUST = { galaxy: 0.32, brain: 0.45, threads: 0.3, strata: 0.5, loop: 0.5, rings: 0.55, web: 0 };
 const GREY = [0.78, 0.79, 0.82];
+// The Brain's dots. Every view draws its entries and their grain with these: how big they are on the
+// screen where Neural is framed (`fit`), how bright the grain is, and how far an entry leans to white.
+export const DOT = { size: 0.72, fit: [58, 85], grain: 1.04, tone: 0.86, white: 0.22 };
 // How strongly neural links glow at rest in each view; where time is the layout they only light up when you point.
-const LINK_REST = { web: 0.26, galaxy: 0.34, brain: 0.42, threads: 0, strata: 0, loop: 0, rings: 0.06 };
+const LINK_REST = { web: 0.26, galaxy: 0.1, brain: 0.42, threads: 0, strata: 0, loop: 0, rings: 0.06 };
 // And how many of the related ones show at rest: a few clear lines read better than a haze of all of them.
 // The rest are still there and light up when you point at either end.
 const LINK_SHARE = { web: 0.6, galaxy: 0.5, brain: 0.14, rings: 0.4 };
@@ -915,7 +918,6 @@ export class Galaxy {
     this.tune = { grain: 1, density: 1, glow: 1, links: 1, near: 0, speed: 1, turn: 'gentle', calm: false }; // setTune
     this.plans = new Map(); this.plan = null; this.bodies = [];
     this.swayNow = new THREE.Vector4(0, 0, 1, 0);
-    this.glowIn = 0; // the Brain view glows a little more than the rest
     this.canvas = canvas;
     // 'space' (the black hole and its stars) or 'graph' (flat black, crisp dots, grey lines)
     this.look = look === 'graph' ? 'graph' : 'space';
@@ -1100,6 +1102,7 @@ export class Galaxy {
     this._webSync();
     if (this.mode !== 'web') return;
     this._flyTo(this.starGeo, this._layoutData('web'));
+    if (this.grainGeo) this._flyTo(this.grainGeo, this._layoutGrains('web'));
     this._flyTo(this.dustGeo, this._layoutDust('web'));
     this.morph = 0;
     this.fadeGoal = 0;
@@ -1180,8 +1183,17 @@ export class Galaxy {
 
   /** A mode's settings in the current look (the web camera fits the graph it laid out). */
   _cfg(mode = this.mode) {
+    const cfg = this._frameOf(mode);
+    // however far back a view stands, its dots come out the size the Brain's are (a little bigger while there are few)
+    if (this.fine) cfg.size = (DOT.size * THREE.MathUtils.clamp((600 / Math.max(1, this.nodes.length)) ** 0.22, 1, 2.2) * cfg.cam.radius) / (this._fitBox(...DOT.fit) * 1.06);
+    return cfg;
+  }
+  /** Whether entries are drawn as the Brain's grains of light (everywhere but in the older space look). */
+  get fine() { return !!this.forms && this.look === 'graph'; }
+
+  _frameOf(mode) {
     const base = this.tall ? { ...MODE_CFG[mode] || MODE_CFG.galaxy, ...TALL_CFG[mode] } : MODE_CFG[mode] || MODE_CFG.galaxy;
-    let cfg = base;
+    let cfg = { ...base };
     if (this.look === 'graph') cfg = { ...base, hole: 0, bg: 0, comets: 0, dust: GRAPH_DUST[mode] ?? base.dust * 0.5 };
     if (mode === 'brain' && this.forms) cfg = { ...cfg, bg: 0 };
     if (mode === 'web' && this._webCache) cfg = { ...cfg, cam: { ...base.cam, radius: this._webFitRadius() } };
@@ -1361,16 +1373,37 @@ export class Galaxy {
     const p = preview || (this.families[mode] ? this.plan : null), own = this.starGeo.attributes.aColor.array;
     const o = { x: 0, y: 0, z: 0, r: 0, g: 0, b: 0 };
     if (p?.dots && !p.bag) { p.bag = []; for (let i = 0; i < p.dots.l.length / 4; i++) (p.bag[Math.max(0, p.dots.l[i * 4 + 1] + 1)] ||= []).push(i); } // a look with a body of its own: its dots, by topic
+    const near = p ? null : this._grainNear(mode, per);
     this.nodes.forEach((n, i) => {
       const r = rng(hashStr(n.id) ^ 0x2f6b), seated = p?.grain && p.seat.has(n.id), bag = p?.bag && (p.bag[n.group + 1] || p.bag.find((x) => x));
       for (let j = 0, k = i * per * 3; j < per; j++, k += 3) {
         o.x = n.pos.x; o.y = n.pos.y; o.z = n.pos.z; o.r = own[i * 3]; o.g = own[i * 3 + 1]; o.b = own[i * 3 + 2];
-        if (seated) p.grain(n, j, per, r, o);
+        if (near) near(n, j, r, o);
+        else if (seated) p.grain(n, j, per, r, o);
         else if (bag) { const q = bag[Math.floor(r() * bag.length)] * 3; o.x = p.dots.p[q]; o.y = p.dots.p[q + 1]; o.z = p.dots.p[q + 2]; o.r = p.dots.c[q]; o.g = p.dots.c[q + 1]; o.b = p.dots.c[q + 2]; }
         pos[k] = o.x; pos[k + 1] = o.y; pos[k + 2] = o.z; col[k] = o.r; col[k + 1] = o.g; col[k + 2] = o.b;
       }
     });
     return { pos, col };
+  }
+
+  /** In the views without a plan an entry's grain lies close around it, inside its own layer or slice. */
+  _grainNear(mode, per) {
+    per = Math.min(per, 110); // a small brain has grain to spare: past this it would only be a smudge
+    const far = this._frameOf(mode).cam.radius / 92, wide = far * THREE.MathUtils.clamp(0.62 * Math.cbrt(per / 11), 0.62, 1.9), dim = THREE.MathUtils.clamp((40 / per) ** 0.45, 0.3, 1);
+    const bell = (r) => r() + r() + r() - 1.5;
+    const layered = mode === 'strata' || mode === 'loop', { L } = layered ? this._strata(mode === 'loop' ? 10 : 14) : {};
+    const tall = layered ? Math.min(wide, (0.08 * (mode === 'loop' ? this._geo.loop.rec[3] : this._geo.strata.h)) / L) : 0;
+    const flat = mode === 'rings' || (mode === 'web' && !this.web3d);
+    return (n, j, r, o) => {
+      if (j >= per) { o.r = o.g = o.b = 0; return; }
+      // in Galaxy and Web some of it runs along the way to the middle of the topic
+      const c = mode === 'galaxy' ? this.clusterInfo[n.group].center : mode === 'web' && !this.web3d ? this.clusterInfo[n.group].webCenter : null;
+      const w = mode === 'rings' ? Math.min(wide, 0.045 * Math.hypot(o.x, o.y)) : wide, t = c && r() < 0.42 ? 0.75 * r() ** 1.6 : 0, tone = dim * (0.3 + 1.3 * r() ** 2) * (1 - t), s = t ? 0.12 * far : w;
+      if (t) { o.x += (c.x - o.x) * t; o.y += (c.y - o.y) * t; o.z += (c.z - o.z) * t; }
+      o.x += s * bell(r); o.y += (tall || s) * bell(r); if (!flat) o.z += s * bell(r);
+      o.r *= tone; o.g *= tone; o.b *= tone;
+    };
   }
 
   _buildExtras() {
@@ -1715,7 +1748,6 @@ export class Galaxy {
     if (!this.forms && !this.plan && this.nodes.length && this.time > 3 && this.time - this.lastInteract > 1.5 && this.morph >= 1) this._planBrain();
     const at = this.fam && this.plan?.sway && !this.tune.calm ? this.plan.sway : [0, this.swayNow.y, this.swayNow.z];
     const k = 1 - Math.exp(-dt * 2.4);
-    this.glowIn += ((this.mode === 'brain' ? 1 : this.fam ? this.plan?.glow ?? 0.7 : 0) - this.glowIn) * k;
     this.swayNow.set(this.swayNow.x + (at[0] - this.swayNow.x) * k, at[1], at[2], this.time);
     for (const b of this.bodies) {
       const on = !!this.fam && this.plan?.body === b && !this.scrubbing && (!b.lasting || this.morph > 0.62);
@@ -2210,13 +2242,16 @@ export class Galaxy {
     return segs;
   }
 
+  /** A colour as bright as the Brain's and leaning a little to white; the hue, and what it stands for, stays. */
+  _tint(c, white = DOT.white) { const top = Math.max(...c, 0.01); return this.fine ? c.map((v) => v / top + (1 - v / top) * white) : c; }
+
   _layoutData(mode) {
     const N = this.nodes.length;
     const pos = new Float32Array(Math.max(N, 1) * 3), col = new Float32Array(Math.max(N, 1) * 3);
     const put = (n, p, c) => {
       n.pos = p instanceof THREE.Vector3 ? p.clone() : new THREE.Vector3(...p);
       pos.set(v3(n.pos), n.idx * 3);
-      col.set(c, n.idx * 3);
+      col.set(this.families[mode] ? c : this._tint(c), n.idx * 3);
     };
     if (mode === 'galaxy') {
       // the graph look colours every dot by its kind; the space look by who it came from
@@ -2397,7 +2432,7 @@ export class Galaxy {
     if (mode === 'web') return this._webSegments();
     if (this.families[mode]) return this.plan?.lines || segs; // its body and the neural links say enough
     if (mode === 'galaxy' || mode === 'brain') {
-      const base = mode === 'galaxy' ? 0.11 : 0.075;
+      const base = mode === 'galaxy' ? (this.fine ? 0.04 : 0.11) : 0.075;
       for (const list of byGroup.values()) {
         for (const n of list) {
           let best = null, bd = Infinity, second = null, sd = Infinity;
@@ -2940,9 +2975,7 @@ export class Galaxy {
   setDots(k) { this.dots = THREE.MathUtils.clamp(Number(k) || 1, 0.25, 1.5); }
   get _dotMul() {
     if (this.look !== 'graph') return 0.5 + 0.5 * this.dots; // stars in the space look shrink less
-    // these are seen from further away, so their dots need a little more to stay above the lines
-    const far = (this.mode === 'web' && !this.web3d) || this.mode === 'galaxy' || this.mode === 'threads' || this.mode === 'rings';
-    return far ? Math.max(this.dots, 0.5 * this.dots + 0.42) : this.dots;
+    return this.dots;
   }
 
   setLinks(on) {
@@ -3618,7 +3651,7 @@ export class Galaxy {
     if (this.mix.comets > 0.01) this._updateComets();
 
     // more glow around the black hole, crisper lines in the flat views
-    this.post.comp.uniforms.uBloom.value = this.look === 'graph' ? (this.neural ? 0.1 + 0.3 * this.glowIn : 0.46) : 0.5 + 0.5 * this.mix.hole;
+    this.post.comp.uniforms.uBloom.value = this.look === 'graph' ? (this.neural ? 0.4 : 0.46) : 0.5 + 0.5 * this.mix.hole;
     this.post.comp.uniforms.uBloom.value *= this.tune.glow;
     this.post.begin();
     this.renderer.render(this.scene, this.camera);
@@ -3631,12 +3664,12 @@ export class Galaxy {
   _frameGrains(dt, star, dist, deep) {
     const p = this.fam ? this.plan : null;
     // a look with dots of its own takes over from the grain once it has formed
-    const goal = !p ? 0 : this.scrubbing || p.grain ? 1 : p.body ? 1 - THREE.MathUtils.smoothstep(p.body.shown, 0.35, 0.95) : 0;
+    const goal = !p ? +this.fine : this.scrubbing || p.grain ? 1 : p.body ? 1 - THREE.MathUtils.smoothstep(p.body.shown, 0.35, 0.95) : 0;
     this.grainMix += (goal - this.grainMix) * (1 - Math.exp(-dt * (goal > this.grainMix ? 5 : 3)));
     if (this.grainMix < 0.004 && !goal) this.grainMix = 0;
     this.grains.visible = this.grainMix > 0 && this.grainPer > 0;
     if (!this.grains.visible) return;
-    star(this.grainMat, { uHover: this.hoverIdx, uFocus: this.focusGroup, uMorph: this.morph, uReveal: this.reveal, uKindMask: this.kindMask, uAlpha: this.grainMix * (p?.grainTone ?? 0.8), uSizeMul: this.tune.grain * (p?.grainSize ?? 1), uGhost: 0, uHush: this.hushDots, uLitFloor: 0.1 });
+    star(this.grainMat, { uHover: this.hoverIdx, uFocus: this.focusGroup, uMorph: this.morph, uReveal: this.reveal, uKindMask: this.kindMask, uAlpha: this.grainMix * (p?.grainTone ?? DOT.tone), uSizeMul: this.tune.grain * DOT.grain, uGhost: 0, uHush: this.hushDots, uLitFloor: 0.1 });
     this.grainMat.uniforms.uDepth.value.set(dist, this.fam ? deep * this.fade : 0);
     this.grainMat.uniforms.uSway.value.copy(this.swayNow);
   }

@@ -81,7 +81,7 @@ const DRAW = {
     const big = groupBy(list, 'topic', S.ctx, { max: 40 });
     S.ctx.by = 'topic';
     for (const g of big) { const m = V(); for (const n of g.list) m.add(S.seat.get(n)); m.multiplyScalar(1 / g.list.length); if (g.key !== 'rest') S.name(g, [m.x * 1.25, m.y * 1.25 + 1.5, m.z * 1.25]); }
-    return { fit: { w: 72, h: 50 }, cam: { theta: 1.1, phi: 1.32, target: [0, 0, 0] }, spin: 0.03, size: 0.7, grainSize: 1.05, grainTone: 1.4, deep: 24, close: 26, links: { rest: 0.22, idle: 'share', share: 0.2, far: 0.3 } };
+    return { fit: { w: 72, h: 50 }, cam: { theta: 1.1, phi: 1.32, target: [0, 0, 0] }, spin: 0.03, size: 0.7, grainTone: 1.4, deep: 24, close: 26, links: { rest: 0.22, idle: 'share', share: 0.2, far: 0.3 } };
   },
   clusters(S, { list }) {
     const G = groupBy(list, S.ctx.by, S.ctx, { max: 24, sort: S.ctx.opts.sort }), R = G.map((g) => 1.4 + 0.98 * Math.cbrt(g.list.length)), C = settle(R);
@@ -94,7 +94,7 @@ const DRAW = {
       S.name(g, [c.x, c.y + R[k] * 0.74 + 1, c.z]);
     });
     const w = Math.max(...C.map((c, i) => Math.abs(c.x) + R[i] * 0.8)) * 2 + 6, h = Math.max(...C.map((c, i) => Math.abs(c.y) + R[i] * 0.8)) * 2 + 8;
-    return { fit: { w, h }, cam: { theta: 1.35, phi: 1.38, target: [0, 0.8, 0] }, spin: 0.028, size: 0.72 * clamp(w / 56, 0.42, 1), grainSize: 1.15, grainTone: 1.4, deep: 22, close: 22, links: { rest: 0.4, idle: 'strong', each: 1, far: 0.3 } };
+    return { fit: { w, h }, cam: { theta: 1.35, phi: 1.38, target: [0, 0.8, 0] }, spin: 0.028, size: 0.72 * clamp(w / 56, 0.42, 1), grainTone: 1.4, deep: 22, close: 22, links: { rest: 0.4, idle: 'strong', each: 1, far: 0.3 } };
   },
   sphere(S, { list }) {
     const G = groupBy(list, S.ctx.by, S.ctx, { max: 24, sort: S.ctx.opts.sort }), N = list.length, R = 21, spots = Array.from({ length: N }, (_, i) => onBall(i, N, R)), free = new Set(spots.keys());
@@ -108,7 +108,7 @@ const DRAW = {
       mid.setLength(R + 3.4);
       S.name(g, mid.toArray());
     });
-    return { fit: { w: 58, h: 52 }, cam: { theta: 1.2, phi: 1.3, target: [0, 0, 0] }, spin: 0.05, size: 0.78, grainSize: 1.25, grainTone: 1.5, deep: 26, close: 26, heart: V(), links: { rest: 0.3, idle: 'share', share: 0.16, far: 0.3 }, facing: (p) => p.clone().normalize(), bend: (a, b, m) => m.multiplyScalar(0.45) };
+    return { fit: { w: 58, h: 52 }, cam: { theta: 1.2, phi: 1.3, target: [0, 0, 0] }, spin: 0.05, size: 0.78, grainTone: 1.5, deep: 26, close: 26, heart: V(), links: { rest: 0.3, idle: 'share', share: 0.16, far: 0.3 }, facing: (p) => p.clone().normalize(), bend: (a, b, m) => m.multiplyScalar(0.45) };
   },
   shells(S, { list }) {
     const G = groupBy(list, S.ctx.by, S.ctx, { max: 6, sort: S.ctx.opts.sort }), open = 1.9; // how wide the cut is
@@ -120,7 +120,7 @@ const DRAW = {
       for (const a of [Math.PI / 2 + open / 2, Math.PI / 2 - open / 2]) for (let i = 0; i < 40; i++) { const p = (i / 40) * Math.PI, q = ((i + 1) / 40) * Math.PI, at = (t) => [Math.cos(a) * Math.sin(t) * R, Math.cos(t) * R, Math.sin(a) * Math.sin(t) * R]; S.line(at(p), at(q), 0.16); }
       S.name(g, [Math.cos(Math.PI / 2 - open / 2) * R * 0.99, 0.6, Math.sin(Math.PI / 2 - open / 2) * R], 'left');
     });
-    return { fit: { w: 60, h: 50 }, cam: { theta: Math.PI / 2 - 0.12, phi: 1.36, target: [0, 0, 0] }, turn: 0.3, size: 0.66, grainSize: 1.15, grainTone: 1.6, deep: 24, close: 24, links: { rest: 0.14, idle: 'share', share: 0.05, far: 0.3 }, bend: (a, b, m) => m.multiplyScalar(0.7) };
+    return { fit: { w: 60, h: 50 }, cam: { theta: Math.PI / 2 - 0.12, phi: 1.36, target: [0, 0, 0] }, turn: 0.3, size: 0.66, grainTone: 1.6, deep: 24, close: 24, links: { rest: 0.14, idle: 'share', share: 0.05, far: 0.3 }, bend: (a, b, m) => m.multiplyScalar(0.7) };
   },
   wheel(S, { list, links, nodes }) {
     // Encode quantity by sector area. The square root keeps equally populated
@@ -176,7 +176,7 @@ const DRAW = {
       if (++shown === 150) break;
     }
     S.lines = S.guides.splice(boundary);
-    return { flat: true, fit: { w: 70, h: 53 }, cam: { ...FRONT, target: [0, 0, 0] }, size: 0.49, grainSize: 1.11, grainTone: 1.4, close: 25, linkLines: true, links: { rest: 0.28, idle: 'share', share: 0, far: 0.3 }, bend: (p, q, m) => m.multiplyScalar(0.13) };
+    return { flat: true, fit: { w: 70, h: 53 }, cam: { ...FRONT, target: [0, 0, 0] }, size: 0.49, grainTone: 1.4, close: 25, linkLines: true, links: { rest: 0.28, idle: 'share', share: 0, far: 0.3 }, bend: (p, q, m) => m.multiplyScalar(0.13) };
   },
   ribbons(S, { list }) {
     const G = groupBy(list, S.ctx.by, S.ctx, { max: 10, sort: S.ctx.opts.sort }), { t0, t1 } = spanOf(list), W = 64, K = G.length, waves = G.map((g) => waveOf(g.list, t0, t1)), most = Math.max(...waves.flatMap((w) => [...w])) || 1, X = (t) => -W / 2 + ((t - t0) / (t1 - t0)) * W;
@@ -190,7 +190,7 @@ const DRAW = {
       S.name(g, [-W / 2 - 1.2, 0.4, z], 'right');
     });
     for (const d of dates(t0, t1, 7)) { S.tick(d.text, [X(d.t), -1.4, (K / 2) * 5 + 0.5]); S.line([X(d.t), 0, (K / 2) * 5 - 1], [X(d.t), 0, -(K / 2) * 5 + 1], 0.07); }
-    return { fit: { w: 98, h: 56 }, cam: { theta: Math.PI / 2 - 0.42, phi: 1.12, target: [-1, 1.2, 0] }, turn: 0.12, size: 0.6, grainSize: 1.05, grainTone: 1.35, deep: 34, close: 30, links: { rest: 0.3, idle: 'share', share: 0, far: 0.3 }, bend: (a, b, m) => m.add(V(0, 7, 0)) };
+    return { fit: { w: 98, h: 56 }, cam: { theta: Math.PI / 2 - 0.42, phi: 1.12, target: [-1, 1.2, 0] }, turn: 0.12, size: 0.6, grainTone: 1.35, deep: 34, close: 30, links: { rest: 0.3, idle: 'share', share: 0, far: 0.3 }, bend: (a, b, m) => m.add(V(0, 7, 0)) };
   },
   grid(S, { list }) {
     const G = groupBy(list, S.ctx.by, S.ctx, { max: 30, sort: S.ctx.opts.sort }), cols = Math.ceil(Math.sqrt(G.length * 1.5)), rows = Math.ceil(G.length / cols), most = Math.max(...G.map((g) => g.list.length)), s = Math.min(76 / cols, 42 / rows), side = s * 0.72, unit = side / Math.ceil(Math.sqrt(most));
@@ -200,7 +200,7 @@ const DRAW = {
       S.box(x - 0.3, y - 0.3, side + 0.6, side + 0.6, 0.1);
       S.name(g, [x, y + side + s * 0.09, 0], 'left');
     });
-    return { flat: true, fit: { w: cols * s + 6, h: rows * s + 17 }, cam: { ...FRONT, target: [0, 5, 0] }, size: clamp(unit * 0.8, 0.3, 1), grainSize: 1, grainTone: 1.35, close: 26, links: { rest: 0.3, idle: 'share', share: 0, far: 0.3 } };
+    return { flat: true, fit: { w: cols * s + 6, h: rows * s + 17 }, cam: { ...FRONT, target: [0, 5, 0] }, size: clamp(unit * 0.8, 0.3, 1), grainTone: 1.35, close: 26, links: { rest: 0.3, idle: 'share', share: 0, far: 0.3 } };
   },
   tree(S, { list, opts }) {
     const inner = opts.open != null ? groupBy(list, S.ctx.by, S.ctx, { max: 26 }).find((g) => g.key === opts.open) : null; // one branch, opened up
@@ -226,7 +226,7 @@ const DRAW = {
       a -= wide;
     }
     S.ticks.unshift({ text: inner ? `Back from ${inner.name}` : 'Everything', at: [0, 0, 0], align: 'center', cls: 'lane', ...(inner ? { open: null, ids: [] } : {}) });
-    return { flat: true, fit: { w: 62, h: 56 }, cam: { ...FRONT, target: [0, 0, 0] }, size: 0.5, grainSize: 0.95, grainTone: 1.3, close: 26, links: { rest: 0.3, idle: 'share', share: 0, far: 0.3 }, bend: (p, q, m) => m.multiplyScalar(0.5) };
+    return { flat: true, fit: { w: 62, h: 56 }, cam: { ...FRONT, target: [0, 0, 0] }, size: 0.5, grainTone: 1.3, close: 26, links: { rest: 0.3, idle: 'share', share: 0, far: 0.3 }, bend: (p, q, m) => m.multiplyScalar(0.5) };
   },
   treemap(S, { list }) {
     const G = groupBy(list, S.ctx.by, S.ctx, { max: 24 }), then = S.ctx.also, W = 74, H = 42;
@@ -242,7 +242,7 @@ const DRAW = {
       if (head && t.w > 4) S.name(t, [t.x + 0.7, t.y + t.h - pad - head / 2, 0], 'left');
     }
     const cell = Math.sqrt((W * H) / list.length);
-    return { flat: true, fit: { w: W + 5, h: H + 15 }, cam: { ...FRONT, target: [0, 3.4, 0] }, size: clamp(cell * 0.55, 0.3, 1), grainSize: 1.1, grainTone: 1.4, close: 26, links: { rest: 0.3, idle: 'share', share: 0, far: 0.3 } };
+    return { flat: true, fit: { w: W + 5, h: H + 15 }, cam: { ...FRONT, target: [0, 3.4, 0] }, size: clamp(cell * 0.55, 0.3, 1), grainTone: 1.4, close: 26, links: { rest: 0.3, idle: 'share', share: 0, far: 0.3 } };
   },
   timeline(S, { list }) {
     const G = groupBy(list, S.ctx.by, S.ctx, { max: 14, sort: S.ctx.opts.sort }), { t0, t1 } = spanOf(list), W = 70, H = Math.min(44, G.length * 5.4), lane = H / G.length, X = (t) => -W / 2 + ((t - t0) / (t1 - t0)) * W, step = 0.42;
@@ -258,7 +258,7 @@ const DRAW = {
       S.name(g, [-W / 2 - 1.2, y0, 0], 'right');
     });
     for (const d of dates(t0, t1, 9)) { S.tick(d.text, [X(d.t), -H / 2 - 1.4, 0]); S.line([X(d.t), -H / 2], [X(d.t), H / 2], 0.07); }
-    return { flat: true, fit: { w: W + 24, h: H + 15 }, cam: { ...FRONT, target: [-5, 3, 0] }, size: 0.52, grainSize: 1, grainTone: 1.35, close: 30, links: { rest: 0.3, idle: 'share', share: 0, far: 0.3 } };
+    return { flat: true, fit: { w: W + 24, h: H + 15 }, cam: { ...FRONT, target: [-5, 3, 0] }, size: 0.52, grainTone: 1.35, close: 30, links: { rest: 0.3, idle: 'share', share: 0, far: 0.3 } };
   },
 };
 

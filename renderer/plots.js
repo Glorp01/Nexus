@@ -23,7 +23,7 @@ export const DATA_LOOKS = [
 ];
 
 const FRONT = { theta: Math.PI / 2, phi: Math.PI / 2 - 0.004 };
-const flat = (w, h, more = {}) => ({ flat: true, fit: { w: w + 16, h: h + 17 }, cam: { ...FRONT, target: [-2.5, 3.6, 0] }, size: 0.55, grainSize: 1.05, grainTone: 1.4, close: 30, links: { rest: 0.3, idle: 'share', share: 0, far: 0.3 }, ...more });
+const flat = (w, h, more = {}) => ({ flat: true, fit: { w: w + 16, h: h + 17 }, cam: { ...FRONT, target: [-2.5, 3.6, 0] }, size: 0.55, grainTone: 1.4, close: 30, links: { rest: 0.3, idle: 'share', share: 0, far: 0.3 }, ...more });
 const W = 70, H = 40, X0 = -W / 2, Y0 = -H / 2;
 /** Dates along the bottom, with faint lines up. */
 const timeAxis = (S, t0, t1, X, y0 = Y0, y1 = Y0 + H, want = 9) => { for (const d of dates(t0, t1, want)) { S.tick(d.text, [X(d.t), y0 - 1.5, 0]); S.line([X(d.t), y0], [X(d.t), y1], 0.06); } };

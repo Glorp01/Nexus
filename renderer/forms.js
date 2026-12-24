@@ -1,6 +1,7 @@
 // The planned views, on the PC and the phone: Neural, Shapes and Data. Each family answers
 // plan(look, ctx) the way BrainLooks does, and gives every entry its share of the grain.
 import { NeuralLooks, NEURAL_LOOKS } from './neural.js';
+import { DOT } from './galaxy.js';
 import { DIMS, INKS, MEASURES, inks } from './dims.js';
 import { DATA_LOOKS, drawPlot } from './plots.js';
 import { SHAPE_LOOKS, drawShape } from './shapes.js';
@@ -74,7 +75,7 @@ class Drawn {
     const want = opts.dim?.[id];
     if (want === 3 && p.flat) { const inner = grain; p.flat = false; p.cam = { ...p.cam, theta: Math.PI / 2 - 0.5, phi: 1.22 }; p.turn = 0.2; p.deep = 40; for (const at of p.seat.values()) at.z = 1.6; grain = (n, j, per, r, o) => { inner(n, j, per, r, o); o.z += 1.6 * (1 - 2 * r()); }; }
     if (want === 2 && !p.flat) { const inner = grain; p.flat = true; p.spin = 0; p.turn = 0; p.facing = null; p.deep = 0; p.cam = { ...p.cam, theta: Math.PI / 2, phi: 1.55 }; for (const at of p.seat.values()) at.z = 0; for (const t of p.ticks) t.at = [t.at[0], t.at[1], 0]; for (const g of p.guides) { g.a[2] = 0; g.b[2] = 0; } grain = (n, j, per, r, o) => { inner(n, j, per, r, o); o.z = 0; }; }
-    return { hub: null, label: null, ...p, id, body: null, size: p.size * few, grain, colour: (n) => mix(ctx.ink(n), WHITE, 0.42) };
+    return { hub: null, label: null, ...p, id, body: null, size: p.size * few, grain, colour: (n) => mix(ctx.ink(n), WHITE, DOT.white) };
   }
 }
 export const makeForms = () => ({ brain: new NeuralLooks(inks), shapes: new Drawn(SHAPE_LOOKS, drawShape), data: new Drawn(DATA_LOOKS, drawPlot) });

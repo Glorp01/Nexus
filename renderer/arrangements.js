@@ -19,7 +19,7 @@ export const CHARTS = [
 ];
 const front = { theta: Math.PI / 2, phi: Math.PI / 2, target: [0, 0, 0] };
 const chart = (w = 92, h = 57, extra = {}) => ({
-  fit: { w, h }, cam: front, flat: true, size: 0.5, grainTone: 1.22, grainSize: 1.05, close: 25,
+  fit: { w, h }, cam: front, flat: true, size: 0.5, grainTone: 1.22, close: 25,
   links: { rest: 0.5, idle: 'share', share: 0, far: 0.3 }, ...extra,
 });
 const TAU = Math.PI * 2;
@@ -77,7 +77,7 @@ export const ARRANGEMENTS = {
       }
       S.name(g, [0, y, z]);
     });
-    return chart(84, 62, { ...space(48), grainSize: 1.35, grainTone: 1.55, links: { rest: 0.45, idle: 'share', share: 0.08, far: 0.22 } });
+    return chart(84, 62, { ...space(48), grainTone: 1.55, links: { rest: 0.45, idle: 'share', share: 0.08, far: 0.22 } });
   },
 
   branches(S) {
