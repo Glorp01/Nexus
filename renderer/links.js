@@ -5,6 +5,7 @@
 //   related — two entries that share distinctive words or tags. Dotted.
 // Both are worked out on this computer from the entries themselves; nothing is sent anywhere.
 import * as THREE from '../node_modules/three/build/three.module.js';
+import { SHADOW_GLSL } from './hole.js';
 
 const STOP = new Set(('the and for are but not you your yours all any can had her was one our out day get has him his how man new now old see two way who '
   + 'did its let put say she too use that with have this will from they know want been good much some time very when come here just like long make many more only over '
@@ -129,6 +130,8 @@ uniform float uReveal;
 uniform float uKindMask;
 uniform vec2 uDepth;     // camera distance and scene radius, for fading the far side
 uniform float uFar;      // what is left of a link on the far side
+uniform vec2 uVoid;      // the black hole: how wide its disk is and its horizon; links sink into it
+${SHADOW_GLSL}
 /*SWAY*/
 varying vec3 vCol;
 varying float vT;
@@ -172,7 +175,8 @@ void main() {
   float age = smoothstep(2., 3.2, uTime - iMeta.y);
   float rv = iMeta.x >= 0. ? clamp((uReveal - iMeta.x) / .012, 0., 1.) : 1.;
   float kinds = bit(uKindMask, iMeta.z) * bit(uKindMask, iMeta.w);
-  float all = uFade * age * rv * kinds * room * mix(1., mix(.18, 1.25, iLit.x), uLit);
+  float sink = uVoid.x > 0. && !on ? smoothstep(uVoid.x * .35, uVoid.x, length(p)) * clearOf(mv.xyz, (modelViewMatrix * vec4(0., 0., 0., 1.)).xyz, uVoid.y) : 1.;
+  float all = sink * uFade * age * rv * kinds * room * mix(1., mix(.18, 1.25, iLit.x), uLit);
   float rest = far * foc * mix(1., .22, uHush);
   vA = all * (on ? mix(iLook.y, .62, uHush) : max(iLook.y, iLit.y * step(.01, iLit.x) * uLit) * rest);
   vSignal = all * (on ? mix(iLook.z, 1., uHush) : iLook.z * rest);
@@ -224,7 +228,7 @@ export function linkMaterial(sway = 'vec3 sway(vec3 p) { return p; }') {
     uniforms: {
       uRes: { value: new THREE.Vector2(1, 1) }, uPx: { value: 1 }, uTime: { value: 0 }, uFade: { value: 1 }, uFocus: { value: -1 },
       uHover: { value: -1 }, uHold: { value: -1 }, uHush: { value: 0 }, uLit: { value: 0 }, uReveal: { value: 1.1 }, uKindMask: { value: 255 },
-      uDepth: { value: new THREE.Vector2(0, 0) }, uFar: { value: 0.22 }, uPeriod: { value: 8 }, uSway: { value: new THREE.Vector4(0, 0, 1, 0) },
+      uDepth: { value: new THREE.Vector2(0, 0) }, uFar: { value: 0.22 }, uVoid: { value: new THREE.Vector2() }, uPeriod: { value: 8 }, uSway: { value: new THREE.Vector4(0, 0, 1, 0) },
     },
     blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide,
   });

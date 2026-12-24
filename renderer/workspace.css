@@ -182,3 +182,5 @@ body.no-counts.planned #labels .ml.peak { display: none; }
   #ribbon button { height: 28px; }
   #ribbon #overview-map { display: none; }
 }
+
+body:not([data-mode="galaxy"]) #controls [data-act="hole"] { display: none; }

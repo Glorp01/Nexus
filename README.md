@@ -57,6 +57,9 @@ Everything stays on your own computer. There is no Nexus account and no Nexus se
   the dates. Open *Brief* to read decisions, questions, plans, notes and chats in the selection.
 - **Set up your workspace.** Press `V` for filters, grouping, axes, colours, motion and saved views.
   Use `B` to cycle through layouts, `L` for links and `W` for words. `Ctrl+J` opens the assistant.
+- **Grow a black hole.** In *Galaxy*, press `B` or the ringed button above the map. The more entries
+  you have, the bigger it is and the more it shows, from a small ring of embers to a wide disk with
+  arms, flares and jets, while grains of every topic's light spiral into it.
 - **Explore it as pages.** Press `E` for an overview of what your brain holds and how it grew, cards
   you can filter, a day-by-day journal, and a picture of which AI each memory came through.
 - **See the numbers.** *Charts* shows how your attention moved between topics, your pace with an

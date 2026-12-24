@@ -85,6 +85,7 @@ const galaxy = new Galaxy($('#galaxy'), {
   look: storedLook === 'space' ? 'space' : 'graph',
   web3d: (() => { try { return localStorage.getItem('nexus.web3d') === '1'; } catch { return false; } })(),
   links: (() => { try { return localStorage.getItem('nexus.links') !== '0'; } catch { return true; } })(),
+  hole: (() => { try { return { 0: false, 1: true }[localStorage.getItem('nexus.hole')] ?? null; } catch { return null; } })(),
   forms: makeForms(),
   formLooks: preferences.looks,
   onFps: (f) => { $('#fps').textContent = `${f} fps`; },
@@ -1737,7 +1738,9 @@ function renderSettings() {
       <h2>Appearance</h2>
       <p class="lede">How the map is drawn. Both looks show the same entries and work in every view.</p>
       <div class="card"><div class="card-h"><b>Map look</b><div class="right"><div class="seg" id="ap-look"><button data-look="graph" class="${look === 'graph' ? 'on' : ''}">Graph</button><button data-look="space" class="${look === 'space' ? 'on' : ''}">Space</button></div></div></div>
-        <div class="hint" style="margin-top:0"><b>Graph</b> draws fine points of light and thin lines. <b>Space</b> is the original glowing look with the black hole at the centre.</div></div>
+        <div class="hint" style="margin-top:0"><b>Graph</b> draws fine points of light and thin lines. <b>Space</b> is the original glowing look.</div></div>
+      <div class="card"><div class="card-h"><b>Black hole</b><div class="right"><label class="switch"><input type="checkbox" id="ap-hole" ${galaxy.holeOn ? 'checked' : ''}/><span></span></label></div></div>
+        <div class="hint" style="margin-top:0">A black hole in the middle of the Galaxy view. The more entries you have, the bigger it is and the more it shows: a glowing disk, then arms, flares and jets. ${holeText()} <kbd>B</kbd> turns it on or off while you are in the Galaxy view.</div></div>
       <div class="card"><div class="card-h"><b>Web view</b><div class="right"><div class="seg" id="ap-dim"><button data-dim="2" class="${galaxy.web3d ? '' : 'on'}">2D</button><button data-dim="3" class="${galaxy.web3d ? 'on' : ''}">3D</button></div></div></div>
         <div class="hint" style="margin-top:0"><b>2D</b> lays the web out flat. <b>3D</b> wraps each topic into a ball of dots you can orbit around. <kbd>D</kbd> switches while you are in the Web view.</div></div>
       <div class="card"><div class="card-h"><b>Brain view</b><div class="right"><div class="seg wrap" id="ap-brain">${brainButtons()}</div></div></div>
@@ -1752,6 +1755,7 @@ function renderSettings() {
         <div class="row" style="margin-top:0"><label class="toggle"><input type="checkbox" id="ap-side" ${$('#pages').classList.contains('hidden') ? '' : 'checked'}/> Sidebar <kbd>Ctrl+P</kbd></label></div>
         <div class="row"><label class="toggle"><input type="checkbox" id="ap-assist" ${document.body.classList.contains('assist-off') ? '' : 'checked'}/> Assistant <kbd>Ctrl+J</kbd></label></div></div>`;
     $$('#ap-look button', body).forEach((b) => { b.onclick = () => { setLook(b.dataset.look); renderSettings(); }; });
+    $('#ap-hole', body).onchange = (e) => setHole(e.target.checked);
     $$('#ap-dim button', body).forEach((b) => { b.onclick = () => { setWeb3D(b.dataset.dim === '3'); renderSettings(); }; });
     $$('#ap-brain button', body).forEach((b) => { b.onclick = () => { setBrainLook(b.dataset.brain); renderSettings(); }; });
     $$('#ap-dots button', body).forEach((b) => { b.onclick = () => { setDotSize(b.dataset.dots); renderSettings(); }; });
@@ -2237,6 +2241,7 @@ $('#controls').addEventListener('click', async (e) => {
   if (act === 'full') api.toggleFullscreen();
   if (act === 'words') toggleWords();
   if (act === 'links') toggleLinks();
+  if (act === 'hole') setHole(!galaxy.holeOn);
   if (act === 'replay') toggleReplay();
 });
 
@@ -2263,6 +2268,7 @@ window.addEventListener('keydown', (e) => {
     if (e.key === 'v' || e.key === 'V') { e.preventDefault(); tuner.toggle(); return; }
     const form = FORM_MODES.find((f) => f.id === state.mode);
     if ((e.key === 'b' || e.key === 'B') && form) { e.preventDefault(); setFormLook(form.menu[(form.menu.indexOf(activeItem(form, galaxy.looks[form.id])) + (e.shiftKey ? form.menu.length - 1 : 1)) % form.menu.length].id); return; }
+    if ((e.key === 'b' || e.key === 'B') && state.mode === 'galaxy') { e.preventDefault(); setHole(!galaxy.holeOn); return; }
     if ((e.key === 'd' || e.key === 'D') && state.mode === 'web') { e.preventDefault(); setWeb3D(!galaxy.web3d); return; }
   }
   if (e.key === 'Escape') {
@@ -2376,7 +2382,10 @@ function renderCaption(animate = false) {
     stats = stat(entries.length, 'entries') + stat(topics, topics === 1 ? 'topic' : 'topics') + stat(links, 'links');
     acts = `<div class="seg" id="cap-dim" title="Show the web flat or in 3D (D)"><button data-dim="2" class="${galaxy.web3d ? '' : 'on'}">2D</button><button data-dim="3" class="${galaxy.web3d ? 'on' : ''}">3D</button></div>`;
   }
-  if (state.mode === 'galaxy') stats = stat(entries.length, 'entries') + stat(topics, topics === 1 ? 'topic' : 'topics') + stat(since, 'since');
+  if (state.mode === 'galaxy') {
+    stats = stat(entries.length, 'entries') + stat(topics, topics === 1 ? 'topic' : 'topics') + stat(since, 'since');
+    acts = `<div class="seg" id="cap-hole" title="The black hole in the middle (B)"><button data-hole="0" class="${galaxy.holeOn ? '' : 'on'}">Plain</button><button data-hole="1" class="${galaxy.holeOn ? 'on' : ''}">Black hole</button></div>`;
+  }
   if (state.mode === 'strata') {
     const ais = new Set(b.chats.map((c) => c.provider || c.source).filter((p) => ['claude', 'openai', 'gemini'].includes(p))).size;
     stats = stat(entries.length, 'entries') + stat(ais, ais === 1 ? 'AI' : 'AIs') + stat(since, 'since');
@@ -2400,9 +2409,10 @@ function renderCaption(animate = false) {
   }
   if (tuner.filtered()) acts += `<button class="pill" data-cap="all" title="Stop filtering">Showing ${galaxy.shownCount.toLocaleString()} of ${entries.length.toLocaleString()} ×</button>`;
   workspace.render(look?.name || m.label);
-  const html = `<div class="cap-head"><h2>${m.label}</h2><span class="kk">${m.kicker}</span><button data-collapse aria-label="Collapse view controls" title="Collapse (V)">${xIcon}</button><button class="cap-guide" id="guide-btn" title="How to read this view">?</button></div><p>${m.id === 'web' && galaxy.web3d ? 'Each topic is a ball of its chats and memories. Drag to look around, scroll to move in, click a name to open it.' : form ? look.text : MODE_TEXT[m.id]}</p><div class="stats">${stats}</div>${acts ? `<div class="acts">${acts}</div>` : ''}${guideHTML()}`;
+  const html = `<div class="cap-head"><h2>${m.label}</h2><span class="kk">${m.kicker}</span><button data-collapse aria-label="Collapse view controls" title="Collapse (V)">${xIcon}</button><button class="cap-guide" id="guide-btn" title="How to read this view">?</button></div><p>${m.id === 'web' && galaxy.web3d ? 'Each topic is a ball of its chats and memories. Drag to look around, scroll to move in, click a name to open it.' : form ? look.text : MODE_TEXT[m.id]}${m.id === 'galaxy' && galaxy.holeOn ? ` ${holeText()}` : ''}</p><div class="stats">${stats}</div>${acts ? `<div class="acts">${acts}</div>` : ''}${guideHTML()}`;
   const wire = () => {
     $$('#cap-dim button', el).forEach((b) => b.addEventListener('click', () => setWeb3D(b.dataset.dim === '3')));
+    $$('#cap-hole button', el).forEach((b) => b.addEventListener('click', () => setHole(b.dataset.hole === '1')));
     $$('#cap-look button', el).forEach((b) => b.addEventListener('click', () => setFormLook(b.dataset.form)));
     $('[data-cap="twin"]', el)?.addEventListener('click', () => showDetail('twin', 'twin'));
     $('[data-cap="replay"]', el)?.addEventListener('click', toggleReplay);
@@ -2600,6 +2610,7 @@ function paletteCommands() {
     { group: 'Actions', title: 'Toggle sidebar', sub: 'Ctrl+P', icon: ICON.act, run: () => togglePages() },
     { group: 'Actions', title: 'Toggle assistant', sub: 'Ctrl+J', icon: ICON.act, run: () => toggleAssist() },
     { group: 'Actions', title: graph ? 'Use the space look' : 'Use the graph look', sub: 'Appearance', icon: ICON.act, run: () => setLook(graph ? 'space' : 'graph') },
+    { group: 'Actions', title: galaxy.holeOn ? 'Hide the black hole in Galaxy' : 'Show the black hole in Galaxy', sub: 'B', icon: ICON.act, run: () => { setMode('galaxy'); setHole(!galaxy.holeOn); } },
     { group: 'Actions', title: galaxy.web3d ? 'Show the Web view flat' : 'Show the Web view in 3D', sub: 'D', icon: ICON.act, run: () => { setMode('web'); setWeb3D(!galaxy.web3d); } },
     ...FORM_MODES.flatMap((f) => f.menu.map((l) => ({ group: 'Views', title: `${f.label}: ${l.name}`, sub: state.mode === f.id && activeItem(f, galaxy.looks[f.id]) === l ? 'in use' : '', icon: ICON.mode, run: () => setFormLook(l.id, f.id) }))),
     ...tuner.setups().map((s) => ({ group: 'Views', title: `Setup: ${s.name}`, sub: 'saved', icon: ICON.mode, run: () => tuner.use(s) })),
@@ -2780,6 +2791,19 @@ function tour(after) {
 // what these open sits under the Agents screen, so it steps aside first
 $('#titlebar').addEventListener('click', (e) => { if (e.target.closest('#pages-btn, #modes button, #note-btn, #chat-btn, #assist-btn')) agents.close(); }, true);
 
+const holeText = () => {
+  const { name, next } = galaxy.holeSize;
+  return `Your black hole is at the ${name} stage${next ? `. At ${next[0].toLocaleString()} entries it reaches ${next[1]}` : ', the last one'}.`;
+};
+const syncHole = () => $('[data-act="hole"]').classList.toggle('on', galaxy.holeOn);
+function setHole(on) {
+  galaxy.setHole(on);
+  remember('nexus.hole', on ? '1' : '0');
+  syncHole();
+  renderCaption(false);
+  toast(on ? holeText() : 'The black hole is off');
+}
+
 function setWeb3D(on) {
   galaxy.setWeb3D(on);
   remember('nexus.web3d', on ? '1' : '0');
@@ -2817,6 +2841,8 @@ function setLook(look) {
   galaxy.setLook(look);
   remember('nexus.look', look);
   document.body.dataset.look = look;
+  syncHole();
+  renderCaption(false);
 }
 
 function renderCounts() {
@@ -2866,7 +2892,7 @@ function toggleWords(force) {
 const LINK_ROW = ['Links', 'Solid: a memory and its chat. Dotted: entries that share distinctive words. Point at a dot to light up its own.'];
 const MODE_GUIDE = {
   web: [['Dots', 'White dots are topics. Coloured dots are entries, coloured by kind as the key shows.'], ['Lines', 'Grey joins an entry to its topic.'], LINK_ROW, ['Size', 'Bigger topics hold more; bigger entries matter more.']],
-  galaxy: [['Place', 'Grouped by topic around one centre.'], ['Colour', 'What kind of entry it is, as the key shows.'], ['Size', 'Longer chats and more important memories are bigger.'], LINK_ROW],
+  galaxy: [['Place', 'Grouped by topic around one centre.'], ['Black hole', 'Press B to turn it on or off. It grows with the number of entries, and grains of every topic’s light fall into it.'], ['Colour', 'What kind of entry it is, as the key shows.'], ['Size', 'Longer chats and more important memories are bigger.'], LINK_ROW],
   strata: [['Place', 'Time runs bottom to top, one layer per period. The AIs sit above.'], ['Colour', 'When it was saved, oldest to newest.'], ['Size', 'A bigger point holds more.'], ['Lines', 'Which AI each entry came from.']],
   loop: [['Place', 'Ideas to try in the grid; ones that worked in the circle.'], ['Colour', 'An idea’s status; your brain below by time.'], ['Size', 'The idea you picked is larger.'], ['Lines', 'From an idea back to the entries it came from.']],
   brain: [['Place', 'Neural puts recent entries inside the brain and older ones along the cord and paired branches. Click a topic label to explore it.'], ['Colour', 'Choose topic, kind, AI or age.'], ['Particles', 'Each bright point opens an entry. Its surrounding particles move with it when you change layouts.'], LINK_ROW],
@@ -2984,6 +3010,7 @@ async function boot() {
   renderLegendCounts();
   toggleLinks(recallPref('nexus.links') !== '0');
   setDotSize(recallPref('nexus.dots') || 's', { save: false });
+  syncHole();
   // topic names on the map keep clear of the view's title and switches
   new ResizeObserver(([e]) => {
     const t = e.target, c = galaxy.canvas;

@@ -79,6 +79,7 @@ uniform float uGrain;
 uniform float uExposure;
 uniform float uLift;
 uniform float uBase;
+uniform float uShade;   // 1 while the black hole shows: the scene's alpha keeps its glow out of its shadow
 varying vec2 vUv;
 
 // supersampled scenes are resolved with a 2x2 box/tent per output pixel
@@ -117,6 +118,7 @@ void main() {
     col = sceneAt(vUv);
   }
   vec3 bloom = texture2D(tBloom, vUv).rgb * uBloomNorm;
+  if (uShade > 0.) bloom *= mix(.12, 1., clamp(texture2D(tScene, vUv).a, 0., 1.));
   col = (col + bloom * uBloom) * uExposure;
   col = shoulder(max(col, vec3(0.)));
   col = pow(col, vec3(1. / 2.2));
@@ -175,7 +177,7 @@ export class PostFX {
     this.comp = mat(COMP_FRAG, {
       tScene: { value: null }, tBloom: { value: null }, uSrcTexel: { value: new THREE.Vector2() },
       uScale: { value: 1 }, uBloom: { value: 0.14 }, uBloomNorm: { value: 1 / levels }, uTime: { value: 0 },
-      uCA: { value: 0.0035 }, uVignette: { value: 0.66 }, uGrain: { value: 0.012 }, uExposure: { value: 1 }, uLift: { value: 0 }, uBase: { value: 0 },
+      uCA: { value: 0.0035 }, uVignette: { value: 0.66 }, uGrain: { value: 0.012 }, uExposure: { value: 1 }, uLift: { value: 0 }, uBase: { value: 0 }, uShade: { value: 0 },
     });
   }
 

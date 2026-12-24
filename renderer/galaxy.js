@@ -12,10 +12,8 @@
 import * as THREE from '../node_modules/three/build/three.module.js';
 import { PostFX } from './post.js';
 import { relate, linkMaterial, linkGeometry, ballCloud } from './links.js';
+import { QUAD_VERT, HOLE_FRAG, SHADOW_GLSL, holeOf, holeFeed, fillFeed } from './hole.js';
 
-const RS = 1.6;               // event-horizon radius in world units
-const DISK_IN = 2.6;          // accretion disk, in units of RS
-const DISK_OUT = 10.5;
 const DAY = 864e5;
 const MORPH_SECONDS = 1.9;
 const DUST = 4200;
@@ -297,341 +295,6 @@ function brainRegions(n) {
 const toWorld = (lateral, side) => new THREE.Vector3(lateral.x * side, lateral.y, lateral.z);
 
 // ------------------------------------------------------------ shaders
-const QUAD_VERT = /* glsl */`
-varying vec2 vUv;
-void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
-
-// The black hole, ray traced per pixel. Light paths follow the exact Schwarzschild photon orbit
-// equation u'' + u = 1.5 u^2 (u = 1/r, r in horizon radii), integrated with RK4 in the ray's own
-// orbital plane, so the shadow, the lensed far side of the disk and the thin photon ring are all
-// where they really are. The disk is crossed where the orbit plane meets it (up to 4 images); its
-// texture is shaded afterwards with the pixel's true footprint, so fine detail never shimmers.
-// Everything is linear light; post.js does bloom and tone mapping.
-const HOLE_FRAG = /* glsl */`
-precision highp float;
-varying vec2 vUv;
-uniform vec3 uCamPos;
-uniform mat4 uInvProj;
-uniform mat4 uCamWorld;
-uniform float uTime;
-uniform float uCenterDepth;
-uniform float uHole;
-uniform float uBg;
-uniform float uPix;
-uniform float uScale;
-
-#define PI 3.14159265359
-const float R_IN = ${DISK_IN.toFixed(3)};
-const float R_OUT = ${DISK_OUT.toFixed(3)};
-const float RS_WORLD = ${RS.toFixed(3)};
-const int MAX_STEPS = 260;
-const int MAX_HITS = 4;
-
-// ---------------------------------------------------------------- noise
-float hash13(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
-vec3 hash33(vec3 p) { p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
-
-// 3D simplex noise, after Ashima Arts / Stefan Gustavson (MIT licence)
-vec4 perm4(vec4 x) { return mod(((x * 34.) + 1.) * x, 289.); }
-float snoise(vec3 v) {
-  const vec2 C = vec2(1. / 6., 1. / 3.);
-  vec3 i = floor(v + dot(v, C.yyy));
-  vec3 x0 = v - i + dot(i, C.xxx);
-  vec3 g = step(x0.yzx, x0.xyz);
-  vec3 l = 1. - g;
-  vec3 i1 = min(g.xyz, l.zxy);
-  vec3 i2 = max(g.xyz, l.zxy);
-  vec3 x1 = x0 - i1 + C.xxx;
-  vec3 x2 = x0 - i2 + C.yyy;
-  vec3 x3 = x0 - .5;
-  i = mod(i, 289.);
-  vec4 p = perm4(perm4(perm4(i.z + vec4(0., i1.z, i2.z, 1.)) + i.y + vec4(0., i1.y, i2.y, 1.)) + i.x + vec4(0., i1.x, i2.x, 1.));
-  vec4 j = p - 49. * floor(p / 49.);
-  vec4 xq = floor(j / 7.);
-  vec4 yq = floor(j - 7. * xq);
-  vec4 x = (xq * 2. + .5) / 7. - 1.;
-  vec4 y = (yq * 2. + .5) / 7. - 1.;
-  vec4 h = 1. - abs(x) - abs(y);
-  vec4 b0 = vec4(x.xy, y.xy);
-  vec4 b1 = vec4(x.zw, y.zw);
-  vec4 s0 = floor(b0) * 2. + 1.;
-  vec4 s1 = floor(b1) * 2. + 1.;
-  vec4 sh = -step(h, vec4(0.));
-  vec4 a0 = b0.xzyw + s0.xzyw * sh.xxyy;
-  vec4 a1 = b1.xzyw + s1.xzyw * sh.zzww;
-  vec3 g0 = vec3(a0.xy, h.x), g1 = vec3(a0.zw, h.y), g2 = vec3(a1.xy, h.z), g3 = vec3(a1.zw, h.w);
-  vec4 nr = 1.79284291400159 - .85373472095314 * vec4(dot(g0, g0), dot(g1, g1), dot(g2, g2), dot(g3, g3));
-  g0 *= nr.x; g1 *= nr.y; g2 *= nr.z; g3 *= nr.w;
-  vec4 m = max(.6 - vec4(dot(x0, x0), dot(x1, x1), dot(x2, x2), dot(x3, x3)), 0.);
-  m = m * m;
-  return 42. * dot(m * m, vec4(dot(g0, x0), dot(g1, x1), dot(g2, x2), dot(g3, x3)));
-}
-
-// fbm whose octaves fade out once they're finer than the pixel (lod = octaves still resolved)
-float fbm(vec3 p, int oct, float lod) {
-  float s = 0., a = .5, norm = 0.;
-  for (int i = 0; i < 6; i++) {
-    if (i >= oct) break;
-    float w = clamp(lod - float(i), 0., 1.);
-    if (w > 0.) s += a * w * snoise(p);
-    norm += a;
-    p = p * 2.03 + vec3(11.3, 7.7, 5.1);
-    a *= .5;
-  }
-  return s / norm;
-}
-
-// ---------------------------------------------------------------- sky
-const vec3 MW_N = vec3(.5547, .7428, -.3753); // Milky Way plane normal, tilted across the disk
-
-vec3 starTint(float h) {
-  vec3 c = mix(vec3(1., .58, .32), vec3(1., .9, .78), smoothstep(0., .3, h));
-  c = mix(c, vec3(.95, .97, 1.), smoothstep(.3, .7, h));
-  return mix(c, vec3(.68, .78, 1.), smoothstep(.72, 1., h));
-}
-
-// One layer of point stars. Stars are unresolved, so each is drawn as a point in *screen* space: the
-// offset to the star is mapped back through this pixel's lensing Jacobian (jx, jy = change of the
-// sky direction per pixel; Gi = inverse of its Gram matrix), and the star brightens by the lensing
-// magnification mu. Where a pixel covers a large part of a cell, the layer melts into its average glow.
-vec3 starLayer(vec3 d, vec3 jx, vec3 jy, mat2 Gi, float mu, float fpA, float ring, float scale, float density, float flux) {
-  float lod = max(smoothstep(.25, .6, fpA * scale), ring);
-  float opx = uPix * uScale * scale;                       // one screen pixel, in cells
-  float avg = density * flux * (.12 + 2.4 / 8.) * opx * opx;
-  vec3 p = d * scale;
-  vec3 id = floor(p);
-  if (hash13(id + scale * .37) > density) return vec3(avg * lod);
-  vec3 h = hash33(id + 11.7);
-  vec3 sd = normalize(id + .15 + .7 * h);
-  if (any(notEqual(floor(sd * scale), id))) return vec3(avg * lod);
-  vec3 dl = sd - d;
-  vec2 px = Gi * vec2(dot(jx, dl), dot(jy, dl));          // offset to the star, in render pixels
-  float sp = .55 * uScale;                                  // star spread: ~half a screen pixel
-  float m = hash13(id * 1.73 + 3.1);
-  float bright = flux * (.12 + 2.4 * pow(m, 7.));
-  vec3 star = starTint(fract(m * 13.37 + h.x)) * bright * mu * uScale * uScale
-            * exp(-.5 * dot(px, px) / (sp * sp)) / (6.2832 * sp * sp);
-  return mix(star, vec3(avg), lod);
-}
-
-vec3 sky(vec3 d, vec3 jx, vec3 jy) {
-  float g00 = dot(jx, jx), g01 = dot(jx, jy), g11 = dot(jy, jy);
-  float det = max(g00 * g11 - g01 * g01, 1e-24);
-  mat2 Gi = mat2(g11, -g01, -g01, g00) / det;
-  float area = sqrt(det);                                   // solid angle of this pixel on the sky
-  float muRaw = uPix * uPix / area;                         // lensing magnification
-  float mu = min(muRaw, 12.);
-  float fpA = sqrt(area);
-  float fp = max(sqrt(max(g00, g11)), uPix * .5);           // widest extent, for the clouds' detail
-  float lat = dot(d, MW_N);
-  float band = exp(-lat * lat * 40.);
-  float halo = exp(-lat * lat * 7.);
-  float lodN = log2(.16 / max(fp, 1e-6));
-  vec3 col = vec3(0.);
-  if (halo > .01) { // the band's clouds and dust lanes, only where the band is
-    float n = fbm(d * 3.1 + vec3(3.7, 1.3, 8.1), 5, lodN) * 2.;
-    float clouds = smoothstep(-.6, .8, n);
-    col = vec3(1., .8, .6) * band * (.15 + clouds) * .0085
-        + vec3(.75, .8, 1.) * halo * (.3 + .7 * clouds) * .0018;
-    if (band > .02) {
-      float lane = fbm(d * 7.3 + vec3(n * .4, 0., 0.), 4, lodN - 1.) * 2.;
-      col *= 1. - .8 * smoothstep(-.1, .5, lane) * band;
-    }
-  }
-  float w = fbm(d * 1.6 + vec3(9.2, 4.1, 2.7), 3, lodN + 1.) * 2.;
-  col += vec3(.5, .52, .62) * pow(max(w, 0.), 2.5) * .0012;
-  // past ~6x magnification, star images crowd onto the Einstein ring and blend into its glow
-  float ring = smoothstep(5., 16., muRaw);
-  col += starLayer(d, jx, jy, Gi, mu, fpA, ring, 36., .2, 2.2);
-  col += starLayer(d, jx, jy, Gi, mu, fpA, ring, 88., .16, .42);
-  col += starLayer(d, jx, jy, Gi, mu, fpA, ring, 205., .1, .13);
-  col += starLayer(d, jx, jy, Gi, mu, fpA, ring, 470., .5 * (.1 + band), .06);
-  return col;
-}
-
-// ---------------------------------------------------------------- accretion disk
-// observed temperature (1 = inner edge, at rest) to colour, linear
-vec3 diskColor(float T) {
-  vec3 c = vec3(.2, .04, .008);
-  c = mix(c, vec3(.92, .25, .05), smoothstep(.16, .4, T));
-  c = mix(c, vec3(1., .56, .22), smoothstep(.36, .66, T));
-  c = mix(c, vec3(1., .82, .58), smoothstep(.62, 1.02, T));
-  return mix(c, vec3(.88, .93, 1.), smoothstep(1.15, 1.9, T));
-}
-
-// clumps, orbit-long streaks and fine filaments, each faded by the pixel footprint fp (in Rs)
-float diskPattern(float ang, float r, float fp, float seed) {
-  vec2 cs = vec2(cos(ang), sin(ang));
-  float big = fbm(vec3(cs * 1.5, r * .7) + seed, 4, log2(.9 / fp)) * 2.;
-  float str = fbm(vec3(cs * 2.4, r * 6.2) + vec3(seed * 1.31) + big * .45, 5, log2(.15 / fp)) * 2.;
-  float lodF = log2(.05 / fp);
-  float fil = fbm(vec3(cs * 3.6, r * 18.) + vec3(seed * .77) + str * .3, 3, lodF) * 2.;
-  float ridge = 1. - abs(fil);
-  ridge = mix(.4, ridge * ridge * ridge, clamp(lodF, 0., 1.));
-  float b = clamp(.5 + .5 * big, 0., 1.);
-  float s = clamp(.5 + .5 * str, 0., 1.);
-  return (.3 + 1.6 * b * b) * (.3 + 1.4 * s * s) + .55 * ridge * s;
-}
-
-// The disk turns differentially (inner gas faster). Two pattern layers each wind up for one period
-// and cross-fade, so the texture flows forever without winding into ever-finer grooves.
-float diskDensity(vec2 xz, float r, float fp) {
-  float phi = atan(xz.y, xz.x);
-  float om = 1.7 / (r * sqrt(r));
-  const float P = 14.;
-  float t = uTime / P;
-  float c0 = floor(t), c1 = floor(t + .5);
-  float f0 = t - c0, f1 = t + .5 - c1;
-  float w0 = 1. - abs(2. * f0 - 1.);
-  float w1 = 1. - w0;
-  float d0 = 0., d1 = 0.;
-  if (w0 > .002) d0 = diskPattern(phi - om * f0 * P - c0 * 2.39996, r, fp, fract(c0 * .61803) * 89.);
-  if (w1 > .002) d1 = diskPattern(phi - om * f1 * P - c1 * 2.39996, r, fp, fract(c1 * .61803 + .5) * 89.);
-  const float mean = .95;
-  return max(mean + ((d0 - mean) * w0 + (d1 - mean) * w1) / sqrt(w0 * w0 + w1 * w1), 0.);
-}
-
-// emitted light (premultiplied) and opacity where a ray crosses the disk.
-// g = observed / emitted frequency: gravitational redshift and Doppler shift of the orbiting gas.
-vec4 shadeDisk(vec2 xz, float r, float cosT, float fp, float ell) {
-  float x = r / R_IN;
-  float prof = smoothstep(1., 1.04, x) * (1. - smoothstep(R_OUT * .34, R_OUT * .95, r));
-  if (prof <= 0.) return vec4(0.);
-  float dens = diskDensity(xz, r, fp);
-  float om = sqrt(.5 / (r * r * r));
-  float g = clamp(sqrt(max(1. - 1.5 / r, .02)) / max(1. - om * ell, .05), .25, 3.);
-  vec3 col = diskColor(1.12 * pow(x, -.62) * pow(g, .6));
-  float I = 3.2 * pow(x, -2.7) * pow(g, 1.7) * (1. + 1.3 * exp(-(x - 1.) * 26.));
-  float tau = (.4 + 1.1 * dens) * prof / max(cosT, .07);
-  float a = 1. - exp(-tau);
-  return vec4(col * I * (.2 + .8 * dens) * a, a);
-}
-
-void main() {
-  vec2 ndc = vUv * 2. - 1.;
-  vec4 v = uInvProj * vec4(ndc, 1., 1.);
-  vec3 rd = normalize((uCamWorld * vec4(normalize(v.xyz / v.w), 0.)).xyz);
-
-  vec4 hA[MAX_HITS];   // disk crossings: x, z, r, |cos| to the disk normal
-  float hD[MAX_HITS];  // path length from the camera to each crossing
-  for (int k = 0; k < MAX_HITS; k++) { hA[k] = vec4(0.); hD[k] = 1.; }
-  int nh = 0;
-  bool captured = false;
-  float glow = 0.;
-  float ell = 0.;
-  vec3 dir = rd;
-
-  if (uHole > .01) {
-    vec3 ro = uCamPos / RS_WORLD;
-    float r0 = max(length(ro), 1.6);
-    vec3 e1 = ro / length(ro);
-    float c = dot(rd, e1);
-    vec3 nv = cross(e1, rd);
-    float s = length(nv);
-    if (s < 1e-5) {
-      captured = c < 0.;
-    } else {
-      // orbital plane basis: e1 toward the camera, e2 along the ray's sense of motion
-      vec3 n = nv / s;
-      vec3 e2 = cross(n, e1);
-      float u = 1. / r0;
-      float lapse = sqrt(max(1. - u, 1e-4));
-      float b = s / (u * lapse);            // impact parameter
-      ell = b * n.y;                        // photon angular momentum about the disk axis
-      float du = -u * lapse * c / s;
-      float phi = 0.;
-      float phiN = atan(-e1.y, e2.y);       // where the orbit plane crosses the disk plane
-      if (phiN < 1e-4) phiN += PI;
-      if (phiN < 1e-4) phiN += PI;
-      float uEsc = 1. / max(r0 * 1.05, 45.);
-      float path = 0.;
-      bool done = false;
-      for (int i = 0; i < MAX_STEPS; i++) {
-        float h = mix(.2, .05, smoothstep(.04, .5, u));
-        vec2 st = vec2(u, du);
-        vec2 k1 = vec2(st.y, 1.5 * st.x * st.x - st.x);
-        vec2 q = st + .5 * h * k1;
-        vec2 k2 = vec2(q.y, 1.5 * q.x * q.x - q.x);
-        q = st + .5 * h * k2;
-        vec2 k3 = vec2(q.y, 1.5 * q.x * q.x - q.x);
-        q = st + h * k3;
-        vec2 k4 = vec2(q.y, 1.5 * q.x * q.x - q.x);
-        vec2 sn = st + h / 6. * (k1 + 2. * k2 + 2. * k3 + k4);
-        float rr = 1. / max(u, 1e-3);
-        float seg = h * rr * sqrt(1. + du * du / max(u * u, 1e-6));
-        if (phiN <= phi + h) {
-          float t = (phiN - phi) / h;
-          float t2 = t * t, t3 = t2 * t;
-          float uc = (2. * t3 - 3. * t2 + 1.) * st.x + (t3 - 2. * t2 + t) * h * st.y
-                   + (3. * t2 - 2. * t3) * sn.x + (t3 - t2) * h * sn.y;
-          if (uc > 0. && nh < MAX_HITS) {
-            float rc = 1. / uc;
-            if (rc > R_IN * .98 && rc < R_OUT) {
-              float duc = mix(st.y, sn.y, t);
-              vec3 er = cos(phiN) * e1 + sin(phiN) * e2;
-              vec3 dl = normalize(-duc * er + uc * cross(n, er));
-              vec3 P = rc * er;
-              hA[nh] = vec4(P.x, P.z, rc, abs(dl.y));
-              hD[nh] = path + seg * t;
-              nh++;
-            }
-          }
-          phiN += PI;
-        }
-        float dr = rr - 1.5;
-        glow += h * rr * exp(-dr * dr * 60.);   // light trapped near the photon sphere
-        path += seg;
-        phi += h;
-        u = sn.x;
-        du = sn.y;
-        if (u >= 1.) { captured = true; done = true; break; }
-        if (u < uEsc && du < 0.) { done = true; break; }
-      }
-      if (!done) captured = true;             // still circling the photon sphere
-      // keep the shadow truly black: only rays that skim the photon sphere keep their glow
-      if (captured) glow *= exp(-pow((b - 2.5981) / .045, 2.));
-      if (!captured) {
-        vec3 er = cos(phi) * e1 + sin(phi) * e2;
-        dir = normalize(-du * er + max(u, 0.) * cross(n, er));
-        // the small remaining bend out to infinity (weak field)
-        float sA = dot(er, dir) / max(u, 1e-4);
-        float al = (1. - sA / sqrt(sA * sA + b * b)) / max(b, 1e-3);
-        dir = normalize(dir * cos(al) + cross(n, dir) * sin(al));
-      }
-    }
-  }
-
-  // pixel footprints, taken in uniform control flow
-  float fp0 = max(length(dFdx(hA[0].xy)), length(dFdy(hA[0].xy)));
-  float fp1 = max(length(dFdx(hA[1].xy)), length(dFdy(hA[1].xy)));
-  float fp2 = max(length(dFdx(hA[2].xy)), length(dFdy(hA[2].xy)));
-  float fp3 = max(length(dFdx(hA[3].xy)), length(dFdy(hA[3].xy)));
-  vec3 jx = dFdx(dir), jy = dFdy(dir);       // how the (lensed) sky direction changes per pixel
-  vec3 rx = dFdx(rd), ry = dFdy(rd);
-
-  vec3 col;
-  float T = 1.;
-  if (uHole > .01) {
-    vec3 acc = vec3(0.);
-    for (int k = 0; k < MAX_HITS; k++) {
-      if (k >= nh) break;
-      float fd = k == 0 ? fp0 : k == 1 ? fp1 : k == 2 ? fp2 : fp3;
-      float fb = uPix * hD[k] / max(hA[k].w, .12);
-      vec4 dsk = shadeDisk(hA[k].xy, hA[k].z, hA[k].w, clamp(fd, fb * .5, fb * 30.), ell);
-      acc += T * dsk.rgb;
-      T *= 1. - dsk.a;
-      if (T < .002) break;
-    }
-    if (!captured) acc += T * sky(dir, jx, jy);
-    acc += T * vec3(1., .8, .58) * glow * .05;
-    col = uHole < .99 ? mix(sky(rd, rx, ry), acc, uHole) : acc;
-  } else {
-    col = sky(rd, rx, ry);
-  }
-  gl_FragColor = vec4(col * uBg, 1.);
-  gl_FragDepth = (uHole > .5 && (captured || T < .55)) ? uCenterDepth : 1.;
-}`;
-
 const STAR_VERT = /* glsl */`
 attribute vec3 aFrom;
 attribute vec3 aColor;
@@ -819,6 +482,8 @@ uniform float uFade;
 uniform float uReveal;
 uniform float uLit;
 uniform vec4 uRush;        // light along the lines: speed, length ahead of its peak and behind it, brightness
+uniform vec2 uVoid;        // the black hole: how wide its disk is and its horizon; lines sink into it
+${SHADOW_GLSL}
 /*SWAY*/
 varying vec3 vC;
 varying float vA;
@@ -832,7 +497,7 @@ void main() {
   float rv = aT >= 0. ? clamp((uReveal - aT) / .012, 0., 1.) : 1.;
   float ahead = fract(aPhase - uTime * uRush.x) - .5;
   float wave = aPhase < 0. ? 0. : 1. - smoothstep(.0, ahead > 0. ? uRush.y : uRush.z, abs(ahead));
-  vA = aAlpha * (1. + uRush.w * wave) * age * dim * uFade * rv * mix(1., .22, uLit);
+  vA = aAlpha * (1. + uRush.w * wave) * age * dim * uFade * rv * mix(1., .22, uLit) * (uVoid.x > 0. ? smoothstep(uVoid.x * .35, uVoid.x, length(pos)) * clearOf((modelViewMatrix * vec4(pos, 1.)).xyz, (modelViewMatrix * vec4(0., 0., 0., 1.)).xyz, uVoid.y) : 1.);
   vC = aCol;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(sway(pos), 1.);
 }`;
@@ -903,7 +568,8 @@ const seg = (a, b, alpha, col, extra = {}) => ({ a: v3(a), b: v3(b), alpha, col,
 
 // ------------------------------------------------------------ Galaxy
 export class Galaxy {
-  constructor(canvas, { onHover, onSelect, onCluster, onFps, onMode, onReplay, onSelectSeed, onPart, labelsEl, maxDpr = 2, maxScale = null, minScale = 0.6, fpsCap = 0, fitPortrait = false, look = 'space', web3d = false, links = null, brain = null, brainLook = null, forms = null, formLooks = {}, tall = false, frame = null, grains = GRAINS } = {}) {
+  constructor(canvas, { onHover, onSelect, onCluster, onFps, onMode, onReplay, onSelectSeed, onPart, labelsEl, maxDpr = 2, maxScale = null, minScale = 0.6, fpsCap = 0, fitPortrait = false, look = 'space', web3d = false, links = null, brain = null, brainLook = null, forms = null, formLooks = {}, tall = false, frame = null, grains = GRAINS, hole = null } = {}) {
+    this.holeWant = hole; // the black hole in Galaxy: on, off, or as the look has it
     // the looks of the Brain view (brainlooks.js), on the desktop; without them the older shape is used
     this.grainMax = grains; // phones on battery saver draw fewer
     this.brains = links !== null ? forms?.brain || brain : null;
@@ -1015,7 +681,8 @@ export class Galaxy {
     if (this.forms) this._buildGrains();
     this._bindInput();
     this._applyLook();
-    if (this.look === 'graph') Object.assign(this.mix, { hole: 0, bg: 0, comets: 0 }); // no black hole flash on start
+    this.mix.hole = 0; // it forms once its shader is ready
+    if (this.look === 'graph') Object.assign(this.mix, { bg: 0, comets: 0 });
     this._resize();
     window.addEventListener('resize', () => this._resize());
     // the map can sit in a panel that changes size without the window resizing
@@ -1034,7 +701,33 @@ export class Galaxy {
   get levelCamera() { return this.spinal && (this.tune.camera || 'level') === 'level'; }
 
   // ---------------------------------------------------------- scene pieces
+  /** Whether the black hole shows: as chosen, or else only in the space look, which began with it. */
+  get holeOn() { return this.holeWant ?? this.look === 'space'; }
+  /** How far topics stand out to leave it room. */
+  get _room() { return this.holeOn ? this.holeSize.room : 1; }
+  /** Where a topic sits in Galaxy. */
+  _topicAt(c) { return c.center.clone().multiplyScalar(this._room); }
+  /** Turn it on (true) or off (false) in Galaxy. */
+  setHole(on) {
+    const was = this.holeOn;
+    this.holeWant = !!on;
+    if (this.holeOn === was) return;
+    delete this.dustCache.galaxy;
+    this._feedHole();
+    if (this.mode !== 'galaxy' || !this.starGeo) return;
+    this._flyTo(this.dustGeo, this._layoutDust('galaxy'));
+    this._refly(true);
+  }
+  _feedHole() {
+    if (!this.holeOn) return;
+    const at = this.clusterInfo.map((c) => v3(this._topicAt(c)));
+    fillFeed(this.feed, this.nodes.filter((n) => !n.off && ((this.kindMask >> n.kindIdx) & 1)).map((n) => ({ home: at[n.group], colour: this._tint(this.look === 'graph' ? KIND_RGB[n.kindIdx] : n.color) })), rng(4177));
+  }
+
   _buildHole() {
+    this.holeSize = holeOf(0);
+    this.feed = holeFeed();
+    this.scene.add(this.feed);
     this.holeMat = new THREE.ShaderMaterial({
       vertexShader: QUAD_VERT,
       fragmentShader: HOLE_FRAG,
@@ -1048,6 +741,7 @@ export class Galaxy {
         uBg: { value: 1 },
         uPix: { value: 0.001 },
         uScale: { value: 1 },
+        uRs: { value: 1 }, uOut: { value: 5 }, uLevel: { value: 0 },
       },
       depthTest: true,
       depthWrite: true,
@@ -1089,6 +783,7 @@ export class Galaxy {
     if (this.grainGeo) this._snap(this.grainGeo, this._layoutGrains(this.mode));
     this._snap(this.dustGeo, this._layoutDust(this.mode));
     this.morph = 1;
+    this._feedHole();
     this._rebuildExtras();
     this._rebuildClusterLabels();
   }
@@ -1195,6 +890,13 @@ export class Galaxy {
     const base = this.tall ? { ...MODE_CFG[mode] || MODE_CFG.galaxy, ...TALL_CFG[mode] } : MODE_CFG[mode] || MODE_CFG.galaxy;
     let cfg = { ...base };
     if (this.look === 'graph') cfg = { ...base, hole: 0, bg: 0, comets: 0, dust: GRAPH_DUST[mode] ?? base.dust * 0.5 };
+    if (mode === 'galaxy') {
+      cfg.hole = this.holeOn ? 1 : 0;
+      if (this.holeOn) {
+        cfg.cam = { ...cfg.cam, radius: cfg.cam.radius * this._room ** 0.8 };
+        if (this.look === 'graph') Object.assign(cfg, { bg: 0.4, dust: 0 }); // it brings its own sky
+      }
+    }
     if (mode === 'brain' && this.forms) cfg = { ...cfg, bg: 0 };
     if (mode === 'web' && this._webCache) cfg = { ...cfg, cam: { ...base.cam, radius: this._webFitRadius() } };
     if (this.families[mode]) { // each look draws its own body and is framed to fit
@@ -1247,7 +949,7 @@ export class Galaxy {
   }
 
   _zoomRange() {
-    if (this.mode === 'galaxy') return [9, 280];
+    if (this.mode === 'galaxy') return [this.holeOn ? Math.max(9, this.holeSize.rs * 4) : 9, 280];
     if (this.mode === 'web') return [10, Math.max(220, this._webFitRadius() * 2.2)];
     if (this.fam?.live) return [4, Math.max(200, this._cfg().cam.radius * 2.2)];
     return [this.brains && this.mode === 'brain' ? 10 : 18, 200];
@@ -1256,7 +958,7 @@ export class Galaxy {
   _lineMaterial() {
     return new THREE.ShaderMaterial({
       vertexShader: LINE_VERT.replace('/*SWAY*/', this.brains?.glsl || 'vec3 sway(vec3 p) { return p; }'), fragmentShader: LINE_FRAG,
-      uniforms: { uSway: { value: new THREE.Vector4(0, 0, 1, 0) }, uRush: { value: new THREE.Vector4(...RUSH) }, uTime: { value: 0 }, uFocus: { value: -1 }, uFade: { value: 1 }, uReveal: { value: 1.1 }, uGain: { value: 1 }, uLit: { value: 0 } },
+      uniforms: { uSway: { value: new THREE.Vector4(0, 0, 1, 0) }, uRush: { value: new THREE.Vector4(...RUSH) }, uVoid: { value: new THREE.Vector2() }, uTime: { value: 0 }, uFocus: { value: -1 }, uFade: { value: 1 }, uReveal: { value: 1.1 }, uGain: { value: 1 }, uLit: { value: 0 } },
       blending: THREE.AdditiveBlending, transparent: true, depthWrite: false,
     });
   }
@@ -1398,7 +1100,7 @@ export class Galaxy {
     return (n, j, r, o) => {
       if (j >= per) { o.r = o.g = o.b = 0; return; }
       // in Galaxy and Web some of it runs along the way to the middle of the topic
-      const c = mode === 'galaxy' ? this.clusterInfo[n.group].center : mode === 'web' && !this.web3d ? this.clusterInfo[n.group].webCenter : null;
+      const c = mode === 'galaxy' ? this._topicAt(this.clusterInfo[n.group]) : mode === 'web' && !this.web3d ? this.clusterInfo[n.group].webCenter : null;
       const w = mode === 'rings' ? Math.min(wide, 0.045 * Math.hypot(o.x, o.y)) : wide, t = c && r() < 0.42 ? 0.75 * r() ** 1.6 : 0, tone = dim * (0.3 + 1.3 * r() ** 2) * (1 - t), s = t ? 0.12 * far : w;
       if (t) { o.x += (c.x - o.x) * t; o.y += (c.y - o.y) * t; o.z += (c.z - o.z) * t; }
       o.x += s * bell(r); o.y += (tall || s) * bell(r); if (!flat) o.z += s * bell(r);
@@ -1553,6 +1255,7 @@ export class Galaxy {
     }
 
     this.nodes = nodes;
+    this.holeSize = holeOf(nodes.length);
     this._relFresh = false;
     this.nodeMap = new Map(nodes.map((n, i) => { n.idx = i; return [n.id, n]; }));
     this.seeds = seeds.slice();
@@ -1572,6 +1275,7 @@ export class Galaxy {
     }
     const was = this.forms && this.starGeo && { at: new Map([...prev].map(([id, n]) => [id, n.idx])), ...this._morphState(this.starGeo) };
     this._rebuildStars();
+    this._feedHole();
     const moved = was && this.mode !== 'brain' && this.fam ? this._carry(was) : false;
     this._rebuildGrains();
     // dust layouts for strata/loop depend on the record; refresh without a flight
@@ -1674,6 +1378,7 @@ export class Galaxy {
     this.filter = fn || null; this.rev++;
     for (const n of this.nodes) n.off = fn ? !fn(n) : false;
     this._markKinds();
+    this._feedHole();
     if (this.fam?.live) this._refly(); else if (!this.pendingSwap) this._buildLinks();
   }
   get shownCount() { return this.nodes.filter((n) => !n.off && ((this.kindMask >> n.kindIdx) & 1)).length; }
@@ -2256,7 +1961,8 @@ export class Galaxy {
     if (mode === 'galaxy') {
       // the graph look colours every dot by its kind; the space look by who it came from
       const graph = this.look === 'graph';
-      for (const n of this.nodes) put(n, n.gpos, graph ? KIND_RGB[n.kindIdx] : n.color);
+      const out = this.clusterInfo.map((c) => this._topicAt(c).sub(c.center));
+      for (const n of this.nodes) put(n, n.gpos.clone().add(out[n.group]), graph ? KIND_RGB[n.kindIdx] : n.color);
     } else if (mode === 'web') {
       const W = this._web();
       const P = this.web3d ? W.pos3 : W.pos;
@@ -2331,7 +2037,7 @@ export class Galaxy {
           p = new THREE.Vector3(Math.cos(a) * rad, gauss(r) * (2 + rad * 0.12), Math.sin(a) * rad);
         } else if (k < 0.78) {
           const s = SLOTS[Math.floor(r() * 14)];
-          p = s.clone().add(randDir(r).multiplyScalar(Math.abs(gauss(r)) * 9));
+          p = s.clone().multiplyScalar(this._room).add(randDir(r).multiplyScalar(Math.abs(gauss(r)) * 9));
         } else {
           p = randDir(r).multiplyScalar(30 + r() * 110);
           p.y *= 0.7;
@@ -2576,7 +2282,7 @@ export class Galaxy {
       // one white hub per topic, sized by how much it holds
       const W = this._web();
       for (const h of W.hubs) items.push({ pos: this.web3d ? h.c3.clone() : new THREE.Vector3(h.x, h.y, 0.4), col: [1, 1, 1], size: 2.6 + Math.log2(1 + h.count) * 0.55 });
-    } else if (mode === 'galaxy' && this.look === 'graph') {
+    } else if (mode === 'galaxy' && this.look === 'graph' && !this.holeOn) {
       items.push({ pos: new THREE.Vector3(0, 0, 0), col: [1, 1, 1], size: 3.4 }); // the centre everything circles
     } else if (mode === 'strata') {
       for (const s of this._sources()) items.push({ pos: s.pos, col: SOURCE_RGB[s.id], size: 4.6 });
@@ -2821,7 +2527,7 @@ export class Galaxy {
     this._fitR = cam.radius; // until you zoom, a resize keeps the view framed
   }
 
-  setKindMask(mask) { const was = this.kindMask; this.kindMask = mask; if (was !== mask && this.fam?.live) this._refly(); }
+  setKindMask(mask) { const was = this.kindMask; this.kindMask = mask; if (was === mask) return; this._feedHole(); if (this.fam?.live) this._refly(); }
 
   selectSeed(id) {
     this.selectedSeed = id || null;
@@ -2911,7 +2617,7 @@ export class Galaxy {
   focusCluster(id) {
     const c = this.clusterInfo.find((x) => x.id === id);
     if (!c) return;
-    if (this.mode === 'galaxy') this._lookAt(c.center, 34);
+    if (this.mode === 'galaxy') this._lookAt(this._topicAt(c), 34);
     else if (this.mode === 'web' && c.webCenter) this._lookAt(c.webCenter, this.web3d ? Math.max(14, (c.webBall || 5) * 3.6) : this.tall ? this._fitBox((c.webR || 10) * 2.2, (c.webR || 10) * 2.6) / 1.6 : Math.max(16, (c.webR || 10) * 1.5));
     else if (this.fam) { const at = c.brainCenter || this.clusterAnchor(id); if (at) this._lookAt(at, this.plan.close?.[c.index] ?? this.plan.close ?? 36); }
     else if (this.mode === 'brain') this._lookAt(c.brainCenter, 26);
@@ -2929,7 +2635,7 @@ export class Galaxy {
   clusterAnchor(id) {
     const c = this.clusterInfo.find((x) => x.id === id);
     if (!c) return null;
-    if (this.mode === 'galaxy') return c.center.clone().add(new THREE.Vector3(0, 6, 0));
+    if (this.mode === 'galaxy') return this._topicAt(c).add(new THREE.Vector3(0, 6, 0));
     if (this.mode === 'web' && c.webCenter) return c.webCenter.clone().add(new THREE.Vector3(0, 0, 1));
     if (this.fam && c.brainLabel) return c.brainLabel.clone();
     if (this.mode === 'brain' && !this.brains) return c.brainCenter.clone().multiplyScalar(1.18);
@@ -3203,7 +2909,7 @@ export class Galaxy {
     t.x = THREE.MathUtils.clamp(t.x, -bw, bw);
     t.y = THREE.MathUtils.clamp(t.y, -bh, bh);
   }
-  clusterCenterScreen(id) { const c = this.clusterInfo.find((x) => x.id === id); return c ? this._project(c.center) : null; }
+  clusterCenterScreen(id) { const c = this.clusterInfo.find((x) => x.id === id); return c ? this._project(this._topicAt(c)) : null; }
 
   // ---------------------------------------------------------- input
   _bindInput() {
@@ -3495,7 +3201,12 @@ export class Galaxy {
     if (!this.scrubbing && this.pendingSwap && this.morph >= 0.72) { this.pendingSwap = false; this._rebuildExtras(); this.fadeGoal = 1; }
     this.fade += (this.fadeGoal - this.fade) * (1 - Math.exp(-dt * (this.fadeGoal ? 2.6 : 10)));
     const km = 1 - Math.exp(-dt * 2.2);
-    for (const key of ['hole', 'bg', 'dust', 'comets']) this.mix[key] += (cfg[key] - this.mix[key]) * km;
+    if (this.holeReady == null && (cfg.hole || cfg.bg || (this.mode === 'galaxy' && !this.tall && this.morph >= 1))) { // its shader is prepared aside, so the map never waits for it
+      const ready = () => { this.holeReady = true; };
+      this.holeReady = false;
+      Promise.all([this.renderer.compileAsync(this.holeQuad, this.camera, this.scene), this.renderer.compileAsync(this.feed, this.camera, this.scene)]).then(ready, ready);
+    }
+    for (const key of ['hole', 'bg', 'dust', 'comets']) this.mix[key] += ((this.holeReady || key === 'dust' || key === 'comets' ? cfg[key] : 0) - this.mix[key]) * km * (key === 'hole' && cfg.hole ? 0.6 : 1);
 
     // replay sweep
     if (this.replaying) {
@@ -3536,10 +3247,19 @@ export class Galaxy {
     u.uCamPos.value.copy(this.camera.position);
     u.uInvProj.value.copy(this.camera.projectionMatrixInverse);
     u.uCamWorld.value.copy(this.camera.matrixWorld);
-    u.uTime.value = this.time;
+    u.uTime.value = this.tune.calm ? 0 : this.time;
     u.uHole.value = this.mix.hole < 0.003 ? 0 : this.mix.hole;
     // nothing to trace: skip the full-screen black-hole pass entirely
-    this.holeQuad.visible = this.mix.hole >= 0.003 || this.mix.bg >= 0.003;
+    this.holeQuad.visible = !!this.holeReady && (this.mix.hole >= 0.003 || this.mix.bg >= 0.003);
+    const { rs, out, level } = this.holeSize, grown = THREE.MathUtils.smootherstep(this.mix.hole, 0, 0.97); // it grows out of a point
+    u.uRs.value = rs * Math.max(0.02, grown); u.uOut.value = 2.7 + (out - 2.7) * grown; u.uLevel.value = level;
+    this.feed.visible = !!this.holeReady && this.mix.hole >= 0.01;
+    if (this.feed.visible) {
+      const f = this.feed.material.uniforms;
+      f.uTime.value = u.uTime.value; f.uRs.value = u.uRs.value; f.uOut.value = u.uOut.value;
+      f.uAlpha.value = grown * this.fade * Math.min(1, this.reveal) * (1 - 0.6 * this.lit) * (this.focusGroup >= 0 ? 0.35 : 1);
+      f.uPR.value = this.dpr * this.post.scale; f.uScale.value = this.post.scale; f.uSize.value = 0.62 * cfg.size * this._dotMul;
+    }
     u.uBg.value = this.mix.bg;
     u.uPix.value = (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / this.post.internalHeight;
     u.uScale.value = this.post.scale;
@@ -3625,6 +3345,9 @@ export class Galaxy {
     if (this.swayNow.z < 0) for (const m of [this.lineMat, this.decorMat]) m.uniforms.uSway.value.copy(this.swayNow);
     else for (const m of [this.lineMat, this.decorMat]) m.uniforms.uSway.value.x = 0;
     this.lineMat.uniforms.uRush.value.set(...(this.fam && this.plan?.rush || RUSH));
+    const hollow = this.mix.hole > 0.01 ? u.uRs.value * u.uOut.value : 0;
+    this.lineMat.uniforms.uVoid.value.set(hollow, u.uRs.value);
+    if (this.neural) { this.linkMat.uniforms.uVoid.value.set(hollow, u.uRs.value); this.linkMat.depthTest ||= hollow > 0; }
     // Only the few signal points move. Neither the fibres nor the entry
     // positions are rebuilt on an animation frame.
     if (this.decorItems?.[0]?.move) {
@@ -3653,6 +3376,7 @@ export class Galaxy {
     // more glow around the black hole, crisper lines in the flat views
     this.post.comp.uniforms.uBloom.value = this.look === 'graph' ? (this.neural ? 0.4 : 0.46) : 0.5 + 0.5 * this.mix.hole;
     this.post.comp.uniforms.uBloom.value *= this.tune.glow;
+    this.post.comp.uniforms.uShade.value = this.mix.hole > 0.01 ? 1 : 0;
     this.post.begin();
     this.renderer.render(this.scene, this.camera);
     this.post.bloom();
@@ -3703,7 +3427,7 @@ export class Galaxy {
     const planned = !!this.families[lm];
     const showClusters = lm === 'galaxy' || lm === 'brain' || lm === 'web' || planned;
     const center = this._project(new THREE.Vector3());
-    const camDist = this.camera.position.length();
+    const camDist = this.camera.position.length(), shadow = this._shadowPx();
     const shown = [];
     // on a phone, names step aside for a memory that is showing its words
     const said = this.tall ? this.words.list.filter((x) => x.at).map((x) => x.at) : [];
@@ -3719,7 +3443,7 @@ export class Galaxy {
       const el = this.labelEls.get(c.id);
       if (!el) continue;
       if (!c.count || !showClusters || (planned && !c.brainLabel)) { el.style.opacity = '0'; el.style.pointerEvents = 'none'; continue; }
-      const anchor = own ? c.brainLabel.clone() : glass ? c.brainCenter.clone().multiplyScalar(1.16) : lm === 'brain' ? c.brainCenter : lm === 'web' ? (c.webCenter || c.center) : c.center;
+      const anchor = own ? c.brainLabel.clone() : glass ? c.brainCenter.clone().multiplyScalar(1.16) : lm === 'brain' ? c.brainCenter : lm === 'web' ? (c.webCenter || c.center) : this._topicAt(c);
       if (own) anchor.copy(this._live(c.brainLabel));
       const p = this._project(balls ? anchor.clone().addScaledVector(up, (c.webBall || 3) * 1.12 + 0.8) : lm === 'web' ? anchor.clone().add(new THREE.Vector3(0, (c.webR || 2) + 0.8, 0)) : anchor.clone().add(new THREE.Vector3(0, own ? 0.3 : 1.5, 0)));
       if (glass) {
@@ -3732,10 +3456,10 @@ export class Galaxy {
       let o = p.behind ? 0 : this.fade;
       const d = this.camera.position.distanceTo(anchor);
       o *= THREE.MathUtils.clamp((d - 6) / 10, 0, 1);
-      if (lm === 'galaxy' && this.look === 'space' && d > camDist) {
+      if (lm === 'galaxy' && this.holeOn && d > camDist) {
         // hidden behind the black hole?
         const sd = Math.hypot(p.x - center.x, p.y - center.y);
-        o *= THREE.MathUtils.clamp((sd - 50) / 60, 0.15, 1);
+        o *= THREE.MathUtils.clamp((sd - shadow) / (shadow * 1.2), 0.15, 1);
       }
       if (own) {
         const out = own.ring ? c.brainLabel.clone().setY(0).normalize() : null; // names on the far side step back
@@ -3763,11 +3487,10 @@ export class Galaxy {
     }
     if (this.homeEl) {
       const p = this._project(new THREE.Vector3(0, 0, 0));
-      const drop = (RS * 4.2 / Math.max(camDist, 1)) * (h / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))));
-      const y = p.y + drop;
+      const y = p.y + shadow * 1.4;
       // step aside for any cluster label sitting in the same spot
       const clash = shown.some((q) => Math.abs(q.x - p.x) < 80 && y - q.y > -56 && y - q.y < 8);
-      const hidden = lm !== 'galaxy' || this.look === 'graph' || camDist < 40 || clash;
+      const hidden = lm !== 'galaxy' || !this.holeOn || camDist < 40 || clash;
       this.homeEl.style.transform = `translate3d(${p.x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, 0)`;
       this.homeEl.style.opacity = hidden ? '0' : String(this.fade);
       this.homeEl.style.pointerEvents = hidden ? 'none' : 'auto';
@@ -3805,6 +3528,9 @@ export class Galaxy {
     if (!on) for (const w of this.words.list) w.life = Math.min(w.life, (performance.now() - w.born) / 1000 + 0.4);
   }
 
+  /** How wide the black hole's shadow and its brightest ring are on the screen, in pixels from the middle. */
+  _shadowPx() { return (3 * this.holeSize.rs * this.canvas.clientHeight) / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * Math.max(this.camera.position.length(), 1)); }
+
   _spawnWord() {
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
     const captions = this.spinal && !this.tall && w > 620;
@@ -3822,7 +3548,7 @@ export class Galaxy {
       if (text.length < (captions ? 3 : 16)) continue;
       const p = this._project(this._live(n.pos));
       if (this._behind(n) || p.behind || p.x < left || p.x > right || p.y < (this.tall || captions ? this.frame.top + 24 : h * 0.16) || p.y > (this.tall ? h - this.frame.bottom - 30 : h * 0.8)) continue;
-      if (this.extrasMode === 'galaxy' && this.look === 'space' && Math.hypot(p.x - center.x, p.y - center.y) < 150) continue;
+      if (this.extrasMode === 'galaxy' && this.holeOn && Math.hypot(p.x - center.x, p.y - center.y) < this._shadowPx() * 3) continue;
       const flip = this.mode === 'brain' && this.forms && w > 620 ? p.x < (left + right) / 2 : p.x > (left + right) / 2;
       if (captions) {
         // Short titles sit outside the outline. Keep a separate row on each
