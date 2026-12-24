@@ -208,21 +208,35 @@ test('Neural faces forward and every spinal level has connected left and right r
   }
 });
 
-test('Flow follows fixed fibres in both orientations and respects the Fibres switch', async () => {
+test('Lights stay on their fibres in Neural and Drift, and the Fibres switch turns them off', async () => {
   const { makeForms } = await import('../renderer/forms.js');
   const layout = makeForms().brain, ctx = { ...brain(43), opts: {} };
-  const p = layout.plan('neural', ctx), side = layout.plan('drift', ctx);
+  for (const look of ['neural', 'drift']) {
+  const p = layout.plan(look, ctx);
   assert.ok(p.decor.length > 0);
-  assert.strictEqual(layout.plan('neural', { ...ctx, opts: { fibres: false } }).decor.length, 0);
-  for (const [i, spark] of p.decor.entries()) {
-    const start = spark.pos.clone(), v = start.clone(), w = start.clone();
+  assert.strictEqual(layout.plan(look, { ...ctx, opts: { fibres: false } }).decor.length, 0);
+  for (const spark of p.decor) {
+    const start = spark.pos.clone(), v = start.clone();
     const glow = spark.move(2.375, v);
-    assert.ok(glow >= 0 && glow <= 1 && start.distanceTo(v) > 0);
+    assert.ok(glow >= 0 && glow <= 1 && (glow === 0 || start.distanceTo(v) > 0));
     assert.deepStrictEqual(spark.pos, start, 'sampling does not move the origin');
-    side.decor[i].move(2.375, w);
-    assert.ok(Math.abs(v.y + w.x) + Math.abs(v.x - w.y) + Math.abs(v.z - w.z) < 1e-8);
     assert.ok(p.lines.some(l => l.group === spark.group &&
       Math.abs(v.distanceTo(start.clone().fromArray(l.a)) + v.distanceTo(start.clone().fromArray(l.b))
         - start.clone().fromArray(l.a).distanceTo(start.clone().fromArray(l.b))) < 1e-7), 'each light stays on its fibre');
+  }
+  }
+});
+
+test('Drift runs from the oldest entry to the newest, on a wave the mouse can follow', async () => {
+  const { makeForms } = await import('../renderer/forms.js');
+  const layout = makeForms().brain;
+  for (const tall of [false, true]) {
+    const p = layout.plan('drift', { ...brain(60), tall, opts: {} });
+    const byDate = [...p.seat].sort((a, b) => a[0].t - b[0].t).map(([, at]) => at);
+    assert.ok(byDate.at(-1).x - byDate[0].x > p.fit.w * 0.9);
+    byDate.slice(1).forEach((at, i) => assert.ok(at.x > byDate[i].x - 1));
+    const at = byDate[30], [far, from, grow] = p.sway;
+    const a = layout.swayed(at, { x: far, y: from, z: grow, w: 1 }), b = layout.swayed(at, { x: far, y: from, z: grow, w: 1.7 });
+    assert.ok(a.distanceTo(b) > 0.1 && a.distanceTo(at) < far * 2);
   }
 });

@@ -815,6 +815,8 @@ uniform float uFocus;
 uniform float uFade;
 uniform float uReveal;
 uniform float uLit;
+uniform vec4 uRush;        // light along the lines: speed, length ahead of its peak and behind it, brightness
+/*SWAY*/
 varying vec3 vC;
 varying float vA;
 void main() {
@@ -825,11 +827,14 @@ void main() {
   pos.xz = mat2(cos(sw), -sin(sw), sin(sw), cos(sw)) * pos.xz;
   float dim = (uFocus >= 0. && aGroup > -5. && abs(aGroup - uFocus) > .5) ? .2 : 1.;
   float rv = aT >= 0. ? clamp((uReveal - aT) / .012, 0., 1.) : 1.;
-  float wave = aPhase < 0. ? 0. : 1. - smoothstep(.0, .047, abs(fract(aPhase - uTime * .145) - .5));
-  vA = aAlpha * (1. + 2.65 * wave) * age * dim * uFade * rv * mix(1., .22, uLit);
+  float ahead = fract(aPhase - uTime * uRush.x) - .5;
+  float wave = aPhase < 0. ? 0. : 1. - smoothstep(.0, ahead > 0. ? uRush.y : uRush.z, abs(ahead));
+  vA = aAlpha * (1. + uRush.w * wave) * age * dim * uFade * rv * mix(1., .22, uLit);
   vC = aCol;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(sway(pos), 1.);
 }`;
+
+const RUSH = [0.145, 0.047, 0.047, 2.65]; // how light travels along a view's lines, unless its plan says otherwise
 
 // uGain keeps a 1-pixel line equally bright when the scene is supersampled
 const LINE_FRAG = /* glsl */`
@@ -1238,8 +1243,8 @@ export class Galaxy {
 
   _lineMaterial() {
     return new THREE.ShaderMaterial({
-      vertexShader: LINE_VERT, fragmentShader: LINE_FRAG,
-      uniforms: { uTime: { value: 0 }, uFocus: { value: -1 }, uFade: { value: 1 }, uReveal: { value: 1.1 }, uGain: { value: 1 }, uLit: { value: 0 } },
+      vertexShader: LINE_VERT.replace('/*SWAY*/', this.brains?.glsl || 'vec3 sway(vec3 p) { return p; }'), fragmentShader: LINE_FRAG,
+      uniforms: { uSway: { value: new THREE.Vector4(0, 0, 1, 0) }, uRush: { value: new THREE.Vector4(...RUSH) }, uTime: { value: 0 }, uFocus: { value: -1 }, uFade: { value: 1 }, uReveal: { value: 1.1 }, uGain: { value: 1 }, uLit: { value: 0 } },
       blending: THREE.AdditiveBlending, transparent: true, depthWrite: false,
     });
   }
@@ -3583,6 +3588,10 @@ export class Galaxy {
       m.uniforms.uGain.value = scale;
       m.uniforms.uLit.value = m === this.sweepMat ? 0 : m === this.guideMat ? this.lit * 0.45 : this.lit; // guides only dim a little, so the layout stays readable
     }
+    // a cable takes its lines and sparks along on its wave
+    if (this.swayNow.z < 0) for (const m of [this.lineMat, this.decorMat]) m.uniforms.uSway.value.copy(this.swayNow);
+    else for (const m of [this.lineMat, this.decorMat]) m.uniforms.uSway.value.x = 0;
+    this.lineMat.uniforms.uRush.value.set(...(this.fam && this.plan?.rush || RUSH));
     // Only the few signal points move. Neither the fibres nor the entry
     // positions are rebuilt on an animation frame.
     if (this.decorItems?.[0]?.move) {

@@ -1,5 +1,5 @@
-// The desktop uses a single Brain family. Neural and Drift share a coordinate
-// system, so a point on a fibre stays with it when the view turns sideways.
+// The desktop uses a single Brain family. Neural is the upright spine; Drift is a
+// cable of strands riding a wave, with light racing along it.
 import { CatmullRomCurve3 } from '../node_modules/three/build/three.module.js';
 import { BRAIN_LOOKS, BrainLooks, Path, WHITE, makeBrain, mix, neuralShell, random } from './brainlooks.js';
 import { PALETTES, V, bell, clamp, speck } from './dims.js';
@@ -7,7 +7,7 @@ import { PALETTES, V, bell, clamp, speck } from './dims.js';
 export const NEURAL_LOOKS = [
   { id: 'neural', name: 'Neural', paths: true, text: 'Recent entries gather in the brain. Follow the strands down the spine, or choose Topic to trace a subject.' },
   { id: 'cortex', name: 'Cortex', text: 'See the two hemispheres up close. Each topic occupies a region of the brain.' },
-  { id: 'drift', name: 'Drift', paths: true, text: 'Follow the same entries from the brain on the left through the branching pathways on the right.' },
+  { id: 'drift', name: 'Drift', paths: true, text: 'Your entries ride a fast-moving cable, oldest on the left and newest on the right. Each topic has its own strands.' },
   { id: 'cascade', name: 'Cascade', paths: true, text: 'Follow a topic from its patch in the brain to a cluster at the end of its strands.' },
   { id: 'bloom', name: 'Bloom', paths: true, text: 'Each topic spreads into a cloud. Its size reflects how many entries it holds.' },
   { id: 'spine', name: 'Spine', paths: true, text: 'Time runs down the central strand. The wider a branch, the more you saved in that period.' },
@@ -49,13 +49,28 @@ function model() {
 function filament(points, n = 54) {
   return new Path(new CatmullRomCurve3(points).getPoints(n));
 }
-function trace(lines, path, group, col, brightness, phase) {
+function trace(lines, path, group, col, brightness, phase, span = 1) {
   const pts = path.p;
   for (let j = 1; j < pts.length; j++) {
     const t = j / (pts.length - 1);
     lines.push({ a: pts[j - 1].toArray(), b: pts[j].toArray(), group, col,
-      alpha: brightness * (1 - 0.65 * t ** 4), t: -1, phase: phase + (j - 1) / (pts.length - 1), endPhase: phase + t });
+      alpha: brightness * (1 - 0.65 * t ** 4), t: -1, phase: phase + span * (j - 1) / (pts.length - 1), endPhase: phase + span * t });
   }
+}
+
+// The line shader's wave peaks at phase = 0.5. Sample the exact same
+// polyline and phase for a tiny travelling point, fading it at each end.
+function signal(decor, path, phase, group, col, size, speed = 0.145, span = 1) {
+  const points = path.p;
+  const move = (time, pos) => {
+    const f = Math.min(1, wrap(time * speed + 0.5 - phase) / span);
+    const u = f * (points.length - 1), i = Math.min(points.length - 2, Math.floor(u));
+    pos.lerpVectors(points[i], points[i + 1], u - i);
+    return Math.min(1, 18 * f, 18 * (1 - f));
+  };
+  const pos = V();
+  move(0, pos);
+  decor.push({ pos, col: mix(col, WHITE, 0.31), size, group, move });
 }
 
 // Keep the glass and the particle cloud in the same compact silhouette.
@@ -155,7 +170,80 @@ function tiers(groups) {
   return { active, levels, rows, owned };
 }
 
-function spinal(ctx, ink, drift) {
+// Drift: every topic owns some strands of one long cable, and its entries sit on
+// them in order of date. The map moves the whole cable on a wave (see `sway`).
+const RUSH = 0.5; // how much of its length a light covers in a second
+function cable(ctx, ink) {
+  const { list, groups, opts, tall } = ctx, R = tall ? 32 : 61, tallness = tall ? 2.1 : 1;
+  const layer = opts.fibres !== false, gradient = opts.flow !== false, stops = PALETTES[opts.palette] || SPECTRUM;
+  const seat = new Map(), samples = new Map(), colours = new Map(), hub = [], label = [], lines = [], decor = [];
+  const active = groups.map((g, i) => g.length ? i : -1).filter(i => i >= 0);
+  const share = active.map(g => Math.max(1, Math.round(42 * groups[g].length / list.length)));
+  const K = share.reduce((a, b) => a + b, 0), rnd = random(4127);
+  const strands = Array.from({ length: K }, (_, k) => {
+    // topics lie side by side from top to bottom; the bundle is tightest in the middle
+    const v = K > 1 ? 1 - 2 * k / (K - 1) : 0, a = rnd() * TAU, b = rnd() * TAU, bow = 0.8 + rnd() * 1.5;
+    const path = filament(Array.from({ length: 13 }, (_, i) => {
+      const s = i / 6 - 1;
+      return V(s * R, tallness * (v * (5.8 + 5.4 * s * s) + bow * Math.sin(2.3 * s + a)), 5.5 * Math.cos(1.9 * s + b));
+    }), 120);
+    return { path, tint: rnd(), phase: rnd(), span: 0.65 + 0.35 * rnd(), power: 0.1 + 0.2 * rnd() ** 2 };
+  });
+  // long arcs cross the cable, so its speed has something to be seen against
+  const arcs = Array.from({ length: tall ? 8 : 15 }, (_, i, n = tall ? 8 : 15) => {
+    const x = ((i + 0.5) / n * 2 - 1) * R + bell(rnd) * 2, lean = 5 + rnd() * 5, h = 22 * tallness;
+    return Path.curve(V(x - lean, h, -14), V(x + 2, h * 0.4, 5), V(x - 2, -h * 0.3, 7), V(x + lean, -h, -12), 40);
+  });
+  if (layer && list.length) for (const p of arcs) trace(lines, p, -9, mix(gradient ? ramp(stops, rnd()) : WHITE, WHITE, 0.4), 0.13, rnd(), 0.5);
+  const order = new Map(list.slice().sort((a, b) => a.t - b.t || a.id.localeCompare(b.id)).map((n, i) => [n, (i + 0.5) / list.length]));
+  let first = 0;
+  active.forEach((g, rank) => {
+    const own = strands.slice(first, first += share[rank]), col = ink(groups[g][0]);
+    for (const s of own) {
+      s.col = gradient ? ramp(stops, s.tint) : col;
+      if (!layer) continue;
+      trace(lines, s.path, g, s.col, s.power, s.phase, s.span);
+      // three sparks to a strand, one of them leading its streak of light
+      for (let j = 0; j < 3; j++) signal(decor, s.path, s.phase + j * 0.29, g, s.col, j ? 0.9 : 2, RUSH, s.span);
+    }
+    const mid = own[own.length >> 1].path, along = 0.1 + 0.8 * wrap(0.12 + rank * 0.381966);
+    hub[g] = mid.at(mid.len * 0.5);
+    label[g] = mid.at(mid.len * along);
+    groups[g].forEach((n, i) => {
+      const s = own[i % own.length], t = 0.08 + 0.84 * order.get(n), base = ink(n), c = gradient ? s.col : base, tmp = V();
+      seat.set(n, s.path.at(s.path.len * t));
+      colours.set(n, mix(c, WHITE, 0.3));
+      samples.set(n, (j, per, rand, o) => {
+        const pick = rand();
+        let fuzz = 0.07, tone = 0.25 + 0.9 * rand() ** 3, tint = c;
+        if (pick < 0.62) { // on its strand, drawn out along it
+          s.path.at(s.path.len * clamp(t + bell(rand) * 0.09, 0, 1), tmp);
+          if (rand() < 0.3) fuzz = 0.5;
+        } else if (pick < 0.9) { // the haze the cable moves through
+          const near = strands[Math.floor(rand() * 0.9999 * K)];
+          near.path.at(near.path.len * rand(), tmp);
+          fuzz = 1.3; tone *= 0.7; tint = mix(near.col || c, WHITE, 0.45);
+        } else {
+          const p = arcs[Math.floor(rand() * 0.9999 * arcs.length)];
+          p.at(p.len * rand(), tmp); tone *= 0.6; tint = mix(c, WHITE, 0.6);
+        }
+        speck(o, tmp.x + fuzz * bell(rand), tmp.y + fuzz * bell(rand), tmp.z + fuzz * bell(rand), tint, tone);
+      });
+    });
+  });
+  return {
+    seat, hub, label, lines, decor, body: null,
+    fit: { w: 1.76 * R, h: 40 * tallness },
+    cam: { theta: Math.PI / 2, phi: Math.PI / 2, target: [0, 0, 0] },
+    turn: 0, size: 1.15 * clamp((600 / Math.max(1, list.length)) ** 0.16, 0.74, 1.6), glow: 0.85, grainTone: 0.8, grainSize: 1, deep: 24, close: 34, heart: null,
+    sway: [1.5, 0, -1], rush: [RUSH, 0.012, 0.2, 7],
+    links: { rest: 0.4, idle: 'strong', each: 1, far: 0.26, only: (a, b) => a.pos.distanceTo(b.pos) < 9 },
+    grain: (n, j, per, r, o) => samples.get(n)?.(j, per, r, o),
+    colour: n => colours.get(n) || ink(n),
+  };
+}
+
+function spinal(ctx, ink) {
   const { list, groups, opts } = ctx, { B, cortex, anchors } = model();
   const seat = new Map(), samples = new Map(), colours = new Map(), hub = [], label = [], lines = [];
   const { active, levels, rows, owned } = tiers(groups), layer = opts.fibres !== false;
@@ -179,22 +267,7 @@ function spinal(ctx, ink, drift) {
     for (const p of stems) trace(lines, p, -9, mix(shade(0.4, WHITE), WHITE, 0.4), 0.26, 0.12);
   }
 
-  // The line shader's wave peaks at phase = 0.5. Sample the exact same
-  // polyline and phase for a tiny travelling point, fading it at each end.
   const decor = [];
-  function signal(path, phase, group, col, size) {
-    const points = path.p;
-    const move = (time, pos) => {
-      const f = wrap(time * 0.145 + 0.5 - phase);
-      const u = f * (points.length - 1), i = Math.floor(u);
-      pos.lerpVectors(points[i], points[i + 1], u - i);
-      if (drift) pos.set(-pos.y, pos.x, pos.z);
-      return Math.min(1, 18 * f, 18 * (1 - f));
-    };
-    const pos = V();
-    move(0, pos);
-    decor.push({ pos, col: mix(col, WHITE, 0.31), size, group, move });
-  }
 
   // Every branch has a matching long fibre. Select the starting points
   // around the perimeter, independently of how many topics are visible.
@@ -249,7 +322,7 @@ function spinal(ctx, ink, drift) {
         const power = (outer ? 0.22 : 0.115) + 0.19 * rnd() ** 1.5;
         const phase = rnd();
         trace(lines, trunk, g, strand, power, phase);
-        if (i % 3 !== 0) signal(trunk, phase, g, strand, 1.65 + power);
+        if (i % 3 !== 0) signal(decor, trunk, phase, g, strand, 1.65 + power);
         // Short association fibres thread through the folds of the crown.
         for (let j = 0; j < 3; j++) {
           const a = surface(patch(rnd()), 0.06, V()), b = surface(choose(cortex, rnd()), 0.08, V());
@@ -258,7 +331,7 @@ function spinal(ctx, ink, drift) {
           const warm = j % 2 === 0 ? 0.5 + 0.16 * rnd() : height(a);
           const tint = shade(warm, col), strength = 0.38 + 0.49 * rnd(), startPhase = rnd();
           trace(lines, arch, g, tint, strength, startPhase);
-          if (j === 0) signal(arch, startPhase, g, tint, 2.1);
+          if (j === 0) signal(decor, arch, startPhase, g, tint, 2.1);
         }
       }
     }
@@ -319,26 +392,16 @@ function spinal(ctx, ink, drift) {
       });
     });
   });
-  const flow = (x, y, z) => [-y, x, z];
-  if (drift) {
-    const rotate = p => p.set(...flow(p.x, p.y, p.z));
-    for (const v of seat.values()) rotate(v);
-    hub.forEach(rotate); label.forEach(rotate);
-    for (const l of lines) { l.a = flow(...l.a); l.b = flow(...l.b); }
-  }
   return {
-    seat, hub, label, lines, decor, body: !drift && !ctx.preview && list.length && opts.glass === true ? shell(B) : null,
-    fit: drift ? { w: 85, h: 58 } : { w: 58, h: 85 },
+    seat, hub, label, lines, decor, body: !ctx.preview && list.length && opts.glass === true ? shell(B) : null,
+    fit: { w: 58, h: 85 },
     cam: { theta: Math.PI / 2, phi: Math.PI / 2, target: [0, 0, 0] },
     turn: 0, size: 0.72, glow: 0.79, grainTone: 0.86, grainSize: 1.04, deep: 24, close: 34,
-    heart: drift ? null : heart,
+    heart,
     links: { rest: 0.75, idle: 'strong', each: 1, far: 0.26,
-      only: (a, b) => drift ? a.pos.distanceTo(b.pos) < 9 : a.pos.y > 25 && b.pos.y > 25 && a.pos.distanceTo(b.pos) < 7 },
-    bend: (a, b, mid) => drift ? mid.multiplyScalar(0.77) : Math.min(a.pos.y, b.pos.y) < 25 ? cord(mid.y) : mid.lerp(heart, 0.4),
-    grain: (n, j, per, r, o) => {
-      samples.get(n)?.(j, per, r, o);
-      if (drift) [o.x, o.y, o.z] = flow(o.x, o.y, o.z);
-    },
+      only: (a, b) => a.pos.y > 25 && b.pos.y > 25 && a.pos.distanceTo(b.pos) < 7 },
+    bend: (a, b, mid) => Math.min(a.pos.y, b.pos.y) < 25 ? cord(mid.y) : mid.lerp(heart, 0.4),
+    grain: (n, j, per, r, o) => samples.get(n)?.(j, per, r, o),
     colour: n => colours.get(n) || ink(n),
   };
 }
@@ -379,7 +442,7 @@ export class NeuralLooks extends BrainLooks {
   constructor(inks) { super(); this.list = NEURAL_LOOKS; this.live = true; this.inks = inks; }
 
   plan(id, ctx) {
-    if (id === 'neural' || id === 'drift') return { ...spinal(ctx, this.inks(ctx), id === 'drift'), id };
+    if (id === 'neural' || id === 'drift') return { ...(id === 'drift' ? cable : spinal)(ctx, this.inks(ctx)), id };
     if (id === 'fibres' || id === 'bursts') {
       const ink = this.inks(ctx);
       const p = super.plan(id, filteredGraph(ctx, ink));

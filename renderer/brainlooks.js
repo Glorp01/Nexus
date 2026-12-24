@@ -43,11 +43,13 @@ export class Path {
 export const SWAY_GLSL = /* glsl */`
 uniform vec4 uSway; // how far, the height it starts at, how quickly it grows below that, time
 vec3 sway(vec3 p) {
+  if (uSway.z < 0.) return p + uSway.x * vec3(0., sin(p.x * .1 - uSway.w * 2.2) + .35 * sin(p.x * .23 - uSway.w * 3.4), .8 * cos(p.x * .08 - uSway.w * 1.7)); // a wave running to the right
   float k = uSway.x * smoothstep(0., uSway.z, uSway.y - p.y);
   return p + k * vec3(sin(uSway.w * .55 + p.y * .13 + p.z * .07), 0., cos(uSway.w * .43 + p.y * .11 + p.x * .07));
 }`;
 export function swayed(p, w) {
   if (!w.x) return p;
+  if (w.z < 0) return new THREE.Vector3(p.x, p.y + w.x * (Math.sin(p.x * 0.1 - w.w * 2.2) + 0.35 * Math.sin(p.x * 0.23 - w.w * 3.4)), p.z + w.x * 0.8 * Math.cos(p.x * 0.08 - w.w * 1.7));
   const k = w.x * ease(0, w.z, w.y - p.y);
   return new THREE.Vector3(p.x + k * Math.sin(w.w * 0.55 + p.y * 0.13 + p.z * 0.07), p.y, p.z + k * Math.cos(w.w * 0.43 + p.y * 0.11 + p.x * 0.07));
 }
