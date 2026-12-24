@@ -750,6 +750,8 @@ export class Galaxy {
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.holeMat);
     quad.frustumCulled = false;
     quad.renderOrder = -100;
+    // it is drawn first, and its alpha says where glow may fall; nothing drawn over it may change that
+    quad.onAfterRender = (r) => r.getContext().colorMask(true, true, true, false);
     this.holeQuad = quad;
     this.scene.add(quad);
   }
@@ -3379,6 +3381,7 @@ export class Galaxy {
     this.post.comp.uniforms.uShade.value = this.mix.hole > 0.01 ? 1 : 0;
     this.post.begin();
     this.renderer.render(this.scene, this.camera);
+    this.renderer.getContext().colorMask(true, true, true, true);
     this.post.bloom();
     this.post.composite(this.time);
     this._adapt(nowMs, gap);
